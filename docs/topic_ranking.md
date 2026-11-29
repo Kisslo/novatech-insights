@@ -316,6 +316,12 @@ forbid writing monitoring history; it means that this stage does not write its
 own ranking result to the normal output. `write` means that the step saves or
 sends its result to the intended target, not only a database table.
 
+`finish_pipeline_run()` only updates a row whose status is still `running`,
+so a run that has already finished cannot be overwritten. Status `running` is
+rejected as a final status before any request is made. The `metrics` and
+`details` values it receives replace the stored values as a whole; they are not
+merged. When they are omitted, the stored values are kept.
+
 The execution record stores the run ID, mode, status, timestamps, counters,
 warnings, skipped topic reasons, calculation errors and write errors.
 If execution-history creation cannot be confirmed, ranking aborts before any

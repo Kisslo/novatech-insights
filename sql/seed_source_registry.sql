@@ -40,5 +40,6 @@ VALUES
        ('imy', 'IMY'),
     ('cert-se', 'CERT-SE'),
     ('european data protection board', 'European Data Protection Board'),
-    ('skatteverket', 'Skatteverket')
+    ('skatteverket', 'Skatteverket'),
+    ('konsumentverket', 'Konsumentverket')
 ON CONFLICT (source_normalized) DO NOTHING;

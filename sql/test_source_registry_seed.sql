@@ -65,10 +65,11 @@ DECLARE
         'imy',
         'cert-se',
         'european data protection board',
-        'skatteverket'
+        'skatteverket',
+        'konsumentverket'
     ];
 BEGIN
-    -- All 35 expected comparison keys must exist.
+    -- All 36 expected comparison keys must exist.
     IF EXISTS (
         SELECT 1
         FROM unnest(expected_sources) AS expected(source_key)

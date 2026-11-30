@@ -1,7 +1,8 @@
 -- Authority classifications for issue #52.
 -- EU Digital Strategy and IMY were confirmed by Mathias.
 -- CERT-SE and EDPB are proposed additions for review in PR #61.
--- Skatteverket was added after Kisslo asked for more Swedish authorities.
+-- Skatteverket and Konsumentverket were added after Kisslo asked for
+-- more authority sources.
 -- Run after migration 009 and seed_source_registry.sql.
 -- Other sources and ranking parameters are unchanged.
 -- This DO statement is atomic and can run inside a test transaction.
@@ -13,7 +14,8 @@ DECLARE
         'imy',
         'cert-se',
         'european data protection board',
-        'skatteverket'
+        'skatteverket',
+        'konsumentverket'
     ];
 BEGIN
     IF (

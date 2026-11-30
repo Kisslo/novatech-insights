@@ -11,7 +11,8 @@ UPDATE public.source_registry
 SET source_type = NULL
 WHERE source_normalized IN (
     'european commission digital strategy',
-    'cert-se'
+    'cert-se',
+    'skatteverket'
 );
 
 -- Simulate existing sources with a different classification.
@@ -34,7 +35,8 @@ DECLARE
         'european commission digital strategy',
         'imy',
         'cert-se',
-        'european data protection board'
+        'european data protection board',
+        'skatteverket'
     ];
 BEGIN
     IF (
@@ -109,7 +111,7 @@ BEGIN
     END IF;
 
     RAISE NOTICE
-        'PASS: four authority sources classified, other sources preserved, rerun safe';
+        'PASS: five authority sources classified, other sources preserved, rerun safe';
 END;
 $tests$;
 

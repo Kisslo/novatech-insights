@@ -98,3 +98,31 @@ not been applied to shared Supabase in this work.
 The Python collector reads data/sources.csv.
 CSV changes do not automatically update public.rss_feeds.
 Confirm whether an active workflow also needs the new feed records.
+
+## Addition: Skatteverket (2026-11-30)
+
+Kisslo's direction document names Skatteverket, Bolagsverket and MSB as
+important authority sources. Of the candidates checked, only Skatteverket
+has a general news feed that the collector can read.
+
+| Source name | Normalized key | Language | Feed |
+|---|---|---|---|
+| Skatteverket | skatteverket | sv | https://skatteverket.se/4.dfe345a107ebcc9baf800017593/12.dfe345a107ebcc9baf800017599.portlet?state=rss&sv.contenttype=text/xml;charset=UTF-8 |
+
+Coverage: Swedish tax news and notices, relevant for small companies,
+for example accounting rules and the legal review of Microsoft 365.
+
+Validated from Sweden on 2026-11-30 with the collector's User-Agent and
+collect_news.parse_date: 10 items, 10 with a valid title, link and date,
+1 within seven days.
+
+Seed, classification and both SQL tests now include Skatteverket. The seed
+test expects 35 sources, and the classification test five authority sources.
+
+Checked but not added:
+
+- Regeringen: the feed found only lists the weekly "Regeringsärenden vecka X".
+  A better filter is still to be chosen.
+- MCF (formerly MSB), Bolagsverket, PTS and Tillväxtverket: no RSS feed found,
+  only email newsletters.
+- Computer Sweden: its robots.txt disallows automated reading of the feed.

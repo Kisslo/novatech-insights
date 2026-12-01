@@ -1,9 +1,28 @@
+"""Group recent news into topics and optionally save them (#72 monitoring).
+
+How the existing workflow handles problems (monitoring only records it):
+- Articles without a title are dropped before grouping. Articles with the
+  same normalized link (or source and title) are counted once.
+- Fewer than two articles left means nothing to group: the run ends.
+- All texts are embedded in one call. If the model cannot be loaded or the
+  call fails, no article is embedded and the run stops.
+- An article that ends up in no qualifying group is not a failure.
+- With --save, groups are saved one at a time with save_topic_group and the
+  run stops at the first save that does not return a topic ID. Earlier
+  saves stay committed. Groups after the stop are not attempted.
+
+Every run is recorded in public.pipeline_runs with stage "grouping".
+Embedding vectors, article text and credentials are never recorded.
+"""
+
 import argparse
 import json
 import os
 import re
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
@@ -13,8 +32,20 @@ from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer
 
 if __package__:
+    from .pipeline_monitoring import (
+        PipelineMonitoringError,
+        build_supabase_request,
+        create_pipeline_run,
+        finish_pipeline_run,
+    )
     from .source_normalization import normalize_source
 else:
+    from pipeline_monitoring import (
+        PipelineMonitoringError,
+        build_supabase_request,
+        create_pipeline_run,
+        finish_pipeline_run,
+    )
     from source_normalization import normalize_source
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +63,22 @@ SIMILARITY_THRESHOLD = 0.75
 MAX_DAYS_APART = 7
 TOP_GROUPS = 20
 MAX_ARTICLES_PER_GROUP = 5
+
+# Shared monitoring contract (see pipeline_monitoring.py and #79).
+STAGE = "grouping"
+
+
+class GroupSaveRefused(RuntimeError):
+    """The database answered with an HTTP error: the group was not confirmed."""
+
+    def __init__(self, message, status_code):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class GroupSaveUncertain(RuntimeError):
+    """No verified answer: the group may or may not be saved."""
+
 
 TRACKING_PARAMS = {
     "fbclid",
@@ -478,24 +525,25 @@ def save_group(group):
         with urlopen(request, timeout=60) as response:
             topic_id = json.loads(response.read().decode("utf-8"))
     except HTTPError as error:
-        raise RuntimeError(
+        raise GroupSaveRefused(
             f"Saving group failed: HTTP {error.code}. "
             "Check the database function and backend permissions. "
-            "Earlier groups may already be saved."
+            "Earlier groups may already be saved.",
+            error.code,
         ) from None
     except URLError, TimeoutError, OSError:
-        raise RuntimeError(
+        raise GroupSaveUncertain(
             "Connection interrupted while saving. "
             "The group may already be saved. "
             "Retrying the same article IDs reuses the existing topic."
         ) from None
     except ValueError, UnicodeError:
-        raise RuntimeError(
+        raise GroupSaveUncertain(
             "Unexpected response while saving. The group may already be saved."
         ) from None
 
     if type(topic_id) is not int or topic_id <= 0:
-        raise RuntimeError(
+        raise GroupSaveUncertain(
             "The database did not return a valid topic ID. "
             "The group may already be saved."
         )
@@ -503,7 +551,236 @@ def save_group(group):
     return topic_id
 
 
-def main():
+def empty_metrics():
+    """Counters for one run, saved in pipeline_runs.metrics."""
+    return {
+        "articles_read": 0,
+        "articles_excluded": 0,
+        "excluded_missing_title": 0,
+        "excluded_duplicate": 0,
+        "articles_accepted": 0,
+        "articles_embedded": 0,
+        "embedding_failures": 0,
+        "groups_produced": 0,
+        "articles_in_groups": 0,
+        "saves_attempted": 0,
+        "saves_confirmed": 0,
+        "saves_failed": 0,
+        "saves_uncertain": 0,
+        "saves_not_attempted": 0,
+        "duration_seconds": None,
+    }
+
+
+def empty_details():
+    """Errors, warnings and topic IDs for one run (pipeline_runs.details).
+
+    Never holds embedding vectors, article content or credentials.
+    """
+    return {
+        "run_error": None,
+        "save_errors": [],
+        "confirmed_topic_ids": [],
+        "warnings": [],
+        "monitoring_error": None,
+    }
+
+
+def count_exclusions(fetched, accepted, metrics):
+    """Count what deduplicate_articles dropped, without changing it.
+
+    It drops articles without a title and keeps one article per duplicate,
+    so everything else that is missing is a duplicate.
+    """
+    missing_title = sum(
+        1 for article in fetched if not (article.get("title") or "").strip()
+    )
+    metrics["articles_read"] = len(fetched)
+    metrics["articles_accepted"] = len(accepted)
+    metrics["excluded_missing_title"] = missing_title
+    metrics["excluded_duplicate"] = len(fetched) - missing_title - len(accepted)
+    metrics["articles_excluded"] = len(fetched) - len(accepted)
+
+
+def save_groups(groups, metrics, details):
+    """Save each group and count the outcome. Stops at the first problem.
+
+    A group counts as saved only when save_group returns a topic ID. A
+    reused topic counts as a confirmed save, not as a new topic.
+    """
+    for number, group in enumerate(groups, start=1):
+        try:
+            topic_id = save_group(group)
+        except (ValueError, RuntimeError) as error:
+            if isinstance(error, ValueError):
+                outcome = "failed"
+            elif isinstance(error, GroupSaveRefused):
+                outcome = "failed" if error.status_code < 500 else "uncertain"
+                metrics["saves_attempted"] += 1
+            else:
+                outcome = "uncertain"
+                metrics["saves_attempted"] += 1
+            metrics[f"saves_{outcome}"] += 1
+            metrics["saves_not_attempted"] = len(groups) - number
+            details["save_errors"].append(
+                {"group": number, "outcome": outcome, "error": str(error)}
+            )
+            return f"Stopped at group {number}/{len(groups)}: {error}"
+
+        metrics["saves_attempted"] += 1
+        metrics["saves_confirmed"] += 1
+        details["confirmed_topic_ids"].append(topic_id)
+        print(f"Group {number}/{len(groups)} saved or reused: topic_id={topic_id}")
+
+    print(f"\nFinished saving {len(groups)} groups.")
+    return None
+
+
+def calculate_status(mode, metrics, run_error):
+    """Final status: success, partial, failed or no_data. Warnings never count."""
+    if run_error is not None:
+        if mode == "write" and metrics["saves_confirmed"]:
+            return "partial"
+        return "failed"
+    if metrics["articles_accepted"] < 2 or metrics["groups_produced"] == 0:
+        return "no_data"
+    if mode == "write":
+        if metrics["saves_confirmed"] == metrics["groups_produced"]:
+            return "success"
+        return "partial" if metrics["saves_confirmed"] else "failed"
+    return "success"
+
+
+def request_json(url, key, *, method="GET", payload=None):
+    """Send one request to Supabase REST and return the JSON answer."""
+    request = build_supabase_request(url, key, method=method, payload=payload)
+    with urlopen(request, timeout=60) as response:
+        body = response.read().decode("utf-8")
+    return json.loads(body) if body.strip() else []
+
+
+def group_and_save(save, metrics, details):
+    """The grouping workflow itself. Returns a run error or None."""
+    try:
+        fetched = fetch_articles()
+    except (OSError, ValueError) as error:
+        return f"Could not read articles: {type(error).__name__}: {error}"
+    print(f"\nArtiklar hämtade från databasen: {len(fetched)}")
+
+    articles = deduplicate_articles(fetched)
+    count_exclusions(fetched, articles, metrics)
+
+    if len(articles) < 2:
+        print(f"För få unika artiklar: {len(articles)}")
+        return None
+
+    print(f"\nAntal artiklar att analysera: {len(articles)}")
+    print(f"Embedding-modell: {MODEL_NAME}")
+    print(f"Likhetströskel: {SIMILARITY_THRESHOLD}")
+    print(f"Max tidsskillnad mellan en grupps artiklar: {MAX_DAYS_APART} dagar")
+
+    try:
+        model = SentenceTransformer(MODEL_NAME)
+        texts = [article_text(article) for article in articles]
+        embeddings = model.encode(
+            texts,
+            batch_size=BATCH_SIZE,
+            show_progress_bar=True,
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+        )
+    except Exception as error:
+        metrics["embedding_failures"] = len(articles)
+        return f"Embedding failed: {type(error).__name__}: {error}"
+    metrics["articles_embedded"] = len(embeddings)
+    print(f"Embedding-matrisens form: {embeddings.shape}")
+
+    try:
+        groups = build_groups(articles, embeddings)
+    except Exception as error:
+        return f"Grouping failed: {type(error).__name__}: {error}"
+    metrics["groups_produced"] = len(groups)
+    metrics["articles_in_groups"] = sum(len(group["articles"]) for group in groups)
+
+    print(f"\nAntal grupper med minst två källor: {len(groups)}")
+    print_groups(groups)
+
+    if not save:
+        print("\nRead-only run. No groups saved.")
+        print("Use --save to save groups when deployment and permissions are ready.")
+        return None
+
+    return save_groups(groups, metrics, details)
+
+
+def run_grouping(*, save=False, correlation_id=None, request=None):
+    """Group the news, optionally save the groups, and record the run.
+
+    The run is created in public.pipeline_runs first. If that fails,
+    PipelineMonitoringError is raised and nothing is read or saved.
+    """
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        raise ValueError("SUPABASE_URL or SUPABASE_KEY is missing.")
+    request = request or request_json
+    mode = "write" if save else "read_only"
+    started = perf_counter()
+    metrics = empty_metrics()
+    details = empty_details()
+
+    run = create_pipeline_run(
+        request,
+        url=SUPABASE_URL,
+        key=SUPABASE_KEY,
+        stage=STAGE,
+        mode=mode,
+        correlation_id=correlation_id,
+        metrics=metrics,
+        details=details,
+    )
+
+    details["run_error"] = group_and_save(save, metrics, details)
+    if details["run_error"]:
+        print(f"Grouping error: {details['run_error']}", file=sys.stderr)
+    if metrics["excluded_missing_title"]:
+        details["warnings"].append(
+            f"{metrics['excluded_missing_title']} articles without a title"
+        )
+
+    metrics["duration_seconds"] = round(perf_counter() - started, 3)
+    status = calculate_status(mode, metrics, details["run_error"])
+    result = {
+        "run_id": run["run_id"],
+        "correlation_id": run["correlation_id"],
+        "mode": mode,
+        "status": status,
+        "metrics": metrics,
+        "details": details,
+        "monitoring_error": None,
+    }
+
+    try:
+        finish_pipeline_run(
+            request,
+            url=SUPABASE_URL,
+            key=SUPABASE_KEY,
+            run_id=run["run_id"],
+            stage=STAGE,
+            status=status,
+            metrics=metrics,
+            details=details,
+        )
+    except PipelineMonitoringError as error:
+        details["monitoring_error"] = str(error)
+        result["monitoring_error"] = str(error)
+        print(f"Grouping monitoring error: {error}", file=sys.stderr)
+
+    print(f"Run ID: {run['run_id']}")
+    print(f"Mode: {mode}")
+    print(f"Status: {status}")
+    return result
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Group news articles and optionally save the groups."
     )
@@ -512,58 +789,23 @@ def main():
         action="store_true",
         help="Save all groups to Supabase using save_topic_group.",
     )
-    args = parser.parse_args()
-
-    articles = fetch_articles()
-    print(f"\nArtiklar hämtade från databasen: {len(articles)}")
-
-    articles = deduplicate_articles(articles)
-
-    if len(articles) < 2:
-        print(f"För få unika artiklar: {len(articles)}")
-        return
-
-    print(f"\nAntal artiklar att analysera: {len(articles)}")
-    print(f"Embedding-modell: {MODEL_NAME}")
-    print(f"Likhetströskel: {SIMILARITY_THRESHOLD}")
-    print(f"Max tidsskillnad mellan en grupps artiklar: {MAX_DAYS_APART} dagar")
-
-    model = SentenceTransformer(MODEL_NAME)
-
-    texts = [article_text(article) for article in articles]
-
-    embeddings = model.encode(
-        texts,
-        batch_size=BATCH_SIZE,
-        show_progress_bar=True,
-        normalize_embeddings=True,
-        convert_to_numpy=True,
+    parser.add_argument(
+        "--correlation-id",
+        help="Reuse the correlation ID of a related pipeline chain.",
     )
+    args = parser.parse_args(argv)
 
-    print(f"Embedding-matrisens form: {embeddings.shape}")
+    try:
+        result = run_grouping(save=args.save, correlation_id=args.correlation_id)
+    except (PipelineMonitoringError, ValueError) as error:
+        print(f"Grouping monitoring error: {error}", file=sys.stderr)
+        return 1
 
-    groups = build_groups(articles, embeddings)
-
-    print(f"\nAntal grupper med minst två källor: {len(groups)}")
-    print_groups(groups)
-
-    if not args.save:
-        print("\nRead-only run. No groups saved.")
-        print("Use --save to save groups when deployment and permissions are ready.")
-        return
-
-    for number, group in enumerate(groups, start=1):
-        try:
-            topic_id = save_group(group)
-        except (ValueError, RuntimeError) as error:
-            raise SystemExit(
-                f"Stopped at group {number}/{len(groups)}: {error}"
-            ) from None
-
-        print(f"Group {number}/{len(groups)} saved or reused: topic_id={topic_id}")
-
-    print(f"\nFinished saving {len(groups)} groups.")
+    if result["details"]["save_errors"]:
+        raise SystemExit(result["details"]["run_error"])
+    failed = result["status"] == "failed" or result["details"]["run_error"]
+    return 1 if failed or result["monitoring_error"] else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -198,11 +198,11 @@ for the current implementation scope and limitations.
 - Target environment for deployment and ongoing maintenance.
   The Content API runs on the same server as Videofy, with Docker
   Compose behind HTTPS.
-  - Owner and payment: <ANSWER FROM KISSLO>.
+  - Owner and payment: Novatech owns and pays for the server.
   - What runs on it: the Content API, the daily Python steps
     (collect, upload, group, rank and label) and the monitoring check.
-  - Secrets (Anthropic, WordPress, Supabase): kept by <NAME>.
-    If the server stops, <NAME> restarts it.
+  - Secrets (Anthropic, WordPress, Supabase): kept by Kisslo.
+    If the server stops, Kisslo restarts it.
 - Monitoring: `/drafts` and `/revise` are recorded as stage
   `draft_generation`, and `/publish` as a new stage `publishing`.
   `/keep` is not monitored. Posts stuck in `publish_requested` are

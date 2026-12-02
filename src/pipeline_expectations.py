@@ -16,7 +16,7 @@ if __package__:
 else:
     from pipeline_monitoring import SUPPORTED_MODES
 
-DEFAULT_TIMEZONE = "Europe/Stockholm"
+DEFAULT_TIMEZONE = "UTC"
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,9 @@ def parse_clock_time(value):
 # Batch stages (collection, upload, grouping, ranking, labeling): max running
 # 60 minutes, max delivery age 7 days. API stages (draft_generation,
 # publishing, telegram): max running 10 minutes, no age requirement.
+# Note: the stage "publishing" does not exist in public.pipeline_runs until a
+# migration adds it to the stage CHECK constraint. Do not configure it here
+# before that migration has been applied in the shared Supabase.
 # Only ranking is configured so far; no stage has a schedule because every
 # stage is started manually from n8n today.
 EXPECTATIONS = {

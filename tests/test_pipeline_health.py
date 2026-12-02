@@ -45,7 +45,7 @@ def kinds(assessment):
 def scheduled(times=("03:00",), grace=timedelta(minutes=15), **kwargs):
     return StageExpectation(
         max_running=timedelta(minutes=60),
-        schedule=Schedule(times=times),
+        schedule=Schedule(times=times, timezone="Europe/Stockholm"),
         grace=grace,
         **kwargs,
     )
@@ -132,7 +132,7 @@ def test_weekday_schedule_skips_other_days():
     # 2026-11-20 is a Friday (4). Only Monday (0) is scheduled.
     expectation = StageExpectation(
         max_running=timedelta(minutes=60),
-        schedule=Schedule(times=("03:00",), weekdays=(0,)),
+        schedule=Schedule(times=("03:00",), timezone="Europe/Stockholm", weekdays=(0,)),
         grace=timedelta(minutes=15),
     )
     rows = [row("r0", start=at(2026, 11, 16, 2, 0))]
@@ -433,6 +433,10 @@ def test_findings_serialize_to_json():
     rows = [row("r1", status="running", start=NOW - timedelta(hours=3))]
     result = check(rows, aging())
     json.dumps(result.as_dict())
+
+
+def test_default_schedule_timezone_is_utc():
+    assert Schedule(times=("03:00",)).timezone == "UTC"
 
 
 def test_ranking_is_the_only_configured_stage_and_has_no_schedule():

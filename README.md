@@ -196,10 +196,17 @@ for the current implementation scope and limitations.
 - Processes and authority for review, approval, and publication.
 - Definition of the results metrics owned by the Data area.
 - Target environment for deployment and ongoing maintenance.
-  Proposal for the Content API: the same server as Videofy, run with
-  Docker Compose behind HTTPS.
-- Monitoring of publish, revise and keep calls. Proposal: a new
-  sub-issue of #47 so they are recorded in `pipeline_runs`.
+  The Content API runs on the same server as Videofy, with Docker
+  Compose behind HTTPS.
+  - Owner and payment: <ANSWER FROM KISSLO>.
+  - What runs on it: the Content API, the daily Python steps
+    (collect, upload, group, rank and label) and the monitoring check.
+  - Secrets (Anthropic, WordPress, Supabase): kept by <NAME>.
+    If the server stops, <NAME> restarts it.
+- Monitoring: `/drafts` and `/revise` are recorded as stage
+  `draft_generation`, and `/publish` as a new stage `publishing`.
+  `/keep` is not monitored. Posts stuck in `publish_requested` are
+  caught by the check in #77.
 
 See [the data contract](docs/article-data-contract.md) for
 remaining storage and interface decisions.

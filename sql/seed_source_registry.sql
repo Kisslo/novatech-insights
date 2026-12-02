@@ -39,5 +39,7 @@ VALUES
     ('european commission digital strategy', 'European Commission Digital Strategy'),
        ('imy', 'IMY'),
     ('cert-se', 'CERT-SE'),
-    ('european data protection board', 'European Data Protection Board')
+    ('european data protection board', 'European Data Protection Board'),
+    ('skatteverket', 'Skatteverket'),
+    ('konsumentverket', 'Konsumentverket')
 ON CONFLICT (source_normalized) DO NOTHING;

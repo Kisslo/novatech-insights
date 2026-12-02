@@ -456,3 +456,69 @@ def test_main_returns_one_without_settings(workflow, monkeypatch):
     monkeypatch.setattr(grouping, "SUPABASE_KEY", "")
 
     assert grouping.main([]) == 1
+
+
+def test_unexpected_error_finishes_run_as_failed_and_reraises(
+    workflow, monitoring, monkeypatch
+):
+    def broken_dedup(articles):
+        raise KeyError("title")
+
+    monkeypatch.setattr(grouping, "deduplicate_articles", broken_dedup)
+
+    with pytest.raises(KeyError):
+        run(monitoring)
+
+    finished = monitoring.finished()
+    assert finished["status"] == "failed"
+    assert "Unexpected error: KeyError" in finished["details"]["run_error"]
+    assert finished["finished_at"]
+
+
+def test_unexpected_error_after_confirmed_save_keeps_it(
+    workflow, monitoring, monkeypatch
+):
+    workflow["groups"] = [group(1, 2), group(3, 4)]
+    answers = [11]
+
+    def save_then_break(group):
+        if not answers:
+            raise KeyError("articles")
+        return answers.pop()
+
+    monkeypatch.setattr(grouping, "save_group", save_then_break)
+
+    with pytest.raises(KeyError):
+        run(monitoring, save=True)
+
+    finished = monitoring.finished()
+    assert finished["status"] == "partial"
+    assert finished["details"]["confirmed_topic_ids"] == [11]
+    assert "Unexpected error: KeyError" in finished["details"]["run_error"]
+
+
+def test_unexpected_error_in_print_groups_finishes_run(
+    workflow, monitoring, monkeypatch
+):
+    def broken_print(groups):
+        raise TypeError("bad group")
+
+    monkeypatch.setattr(grouping, "print_groups", broken_print)
+
+    with pytest.raises(TypeError):
+        run(monitoring)
+
+    assert monitoring.finished()["status"] == "failed"
+
+
+def test_unexpected_error_is_reraised_even_if_finish_fails(workflow, monkeypatch):
+    def broken_dedup(articles):
+        raise KeyError("title")
+
+    monkeypatch.setattr(grouping, "deduplicate_articles", broken_dedup)
+    monitoring = FakeMonitoring(fail_on="PATCH")
+
+    with pytest.raises(KeyError):
+        run(monitoring)
+
+    assert monitoring.calls[-1][0] == "PATCH"

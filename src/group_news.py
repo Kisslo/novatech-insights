@@ -11,8 +11,25 @@ How the existing workflow handles problems (monitoring only records it):
   run stops at the first save that does not return a topic ID. Earlier
   saves stay committed. Groups after the stop are not attempted.
 
-Every run is recorded in public.pipeline_runs with stage "grouping".
-Embedding vectors, article text and credentials are never recorded.
+If anything else goes wrong, the run is still finished as failed (or
+partial, if some groups were already confirmed saved) with the error in
+details, and the error is then raised again.
+
+Usage:
+    python src/group_news.py [--save] [--correlation-id UUID]
+
+    --save            Save the groups with save_topic_group (mode "write").
+                      Without it nothing is saved (mode "read_only").
+    --correlation-id  Reuse the id of the daily chain, so every stage of
+                      one run shares it. Without it a new id is created.
+
+Every run is recorded in public.pipeline_runs with stage "grouping" and a
+final status: success, partial, failed or no_data. Embedding vectors,
+article text and credentials are never recorded.
+
+Exit code 0 means success or no_data: read the status in pipeline_runs to
+tell them apart. Exit code 1 means the run failed, a save stopped the run,
+or the run could not be recorded (monitoring error).
 """
 
 import argparse
@@ -738,7 +755,13 @@ def run_grouping(*, save=False, correlation_id=None, request=None):
         details=details,
     )
 
-    details["run_error"] = group_and_save(save, metrics, details)
+    unexpected = None
+    try:
+        details["run_error"] = group_and_save(save, metrics, details)
+    except BaseException as error:
+        # Never leave the run in "running": record it, finish it, re-raise.
+        unexpected = error
+        details["run_error"] = f"Unexpected error: {type(error).__name__}: {error}"
     if details["run_error"]:
         print(f"Grouping error: {details['run_error']}", file=sys.stderr)
     if metrics["excluded_missing_title"]:
@@ -777,6 +800,8 @@ def run_grouping(*, save=False, correlation_id=None, request=None):
     print(f"Run ID: {run['run_id']}")
     print(f"Mode: {mode}")
     print(f"Status: {status}")
+    if unexpected is not None:
+        raise unexpected
     return result
 
 

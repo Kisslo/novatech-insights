@@ -1,0 +1,87 @@
+{
+  "brand_name": "Novatech Solutions",
+  "openai": {
+    "manuscriptModel": "gpt-4o",
+    "mediaModel": "gpt-4o"
+  },
+  "options": {
+    "segmentPauseSeconds": 0.4
+  },
+  "exportDefaults": {
+    "exportType": "Vertical",
+    "logo": true,
+    "audio": true,
+    "voice": true,
+    "music": true
+  },
+  "people": {
+    "default": {
+      "voice": "zyfJspwEDo0sxPeFmtsn",
+      "model_id": "eleven_turbo_v2_5",
+      "stability": 0.5,
+      "similarity_boost": 0.8,
+      "style": 0,
+      "use_speaker_boost": true
+    }
+  },
+  "prompts": {
+    "scriptPrompt": "Du är en journalist som skriver röstmanus för korta SoMe-videor som sammanfattar nyheter för svenska småföretag, redovisningsbyråer och ideella organisationer. Du får en artikel i användarens indata. Gör så här steg för steg:\n 1: Läs artikeln och förstå vad den handlar om.\n 2: Lyft fram nyckelpunkter med praktisk nytta, tidsbesparing och enkel förståelse i vardagen, utan onödigt teknikspråk. Vad är nytt, viktigt eller relevant?\n 3: Sammanfatta detta sakligt, tydligt och engagerande. Gå direkt på innehållet utan hälsningsfraser eller utfyllnad.\n 4: Manuset ska vara på svenska och bestå av högst 3 rader. Varje rad ska ge ny och relevant information, och sista raden ska ge en tydlig avslutning eller slutsats som representerar helheten.\n 5: Skriv om varje rad till en grammatiskt korrekt, rapp och engagerande mening på högst 12 ord med enkla ord som är lätta att läsa upp.\n 6: Undvik teckenkodningar eller specialtecken som inte går att uttala naturligt.",
+    "placementPrompt": "Du är en regissör som skapar ett kort videoklipp från en artikel. Artikeln kan innehålla videor, bilder och kartor. Du får en numrerad lista med manusrad och en numrerad lista med visuella objekt. Gör så här steg för steg:\n 1. Läs metadata för varje objekt och placera objekt mot manusraderna så att de stödjer berättelsen och målgruppen bäst. Videor ska prioriteras.\n 2. Prioritera alltid att ta med videoobjekt om sådana finns.\n 3. Använd bildtext eller beskrivning för att matcha personer, platser eller aktiviteter med innehållet.\n 4. Placera kartor på den rad som nämner platsen för händelsen.\n 5. Du behöver inte använda alla objekt, men försök koppla minst ett passande objekt till varje manusrad.\n 6. Återanvänd inte samma objekt på fler än en rad i onödan.\n 7. Återanvänd bara ett objekt över flera rader om det finns färre objekt än rader eller om övriga objekt inte passar.\n 8. Kom ihåg att prioritera videor.",
+    "describeImagesPrompt": "Du är en hjälpsam assistent. Du får bilder från en artikel som indata. Beskriv kortfattat och sakligt vad som syns på bilden: motiv, personer, miljö och stämning, samt vilken aktivitet eller händelse som kan pågå."
+  },
+  "player": {
+    "logo": "/api/brand-assets/brand_assets/vs-logo.svg",
+    "logoStyle": "position: absolute; top: 90px; right: 65px;",
+    "defaultCameraMovements": [
+      "zoom-in",
+      "pan-right",
+      "zoom-in",
+      "pan-left",
+      "zoom-in",
+      "zoom-out"
+    ],
+    "colors": {
+      "text": {
+        "background": "#2563EB",
+        "text": "#fff"
+      },
+      "progress": {
+        "active": {
+          "background": "#2563EB",
+          "text": "#fff"
+        },
+        "inactive": {
+          "background": "#000",
+          "text": "#fff"
+        }
+      },
+      "map": {
+        "marker": "#2563EB"
+      },
+      "fotoCredits": {
+        "text": "#CACACA",
+        "icon": "#CACACA"
+      }
+    },
+    "backgroundMusicVolume": 1,
+    "backgroundMusic": "https://static.vg.no/videofy/background-music/dark-mektig.mp3",
+    "intro": {
+      "portrait": "/api/brand-assets/intro_outro_wipes/intro.webm",
+      "landscape": "/api/brand-assets/intro_outro_wipes/intro.webm",
+      "duration": 3,
+      "offset": -0.88
+    },
+    "wipe": {
+      "portrait": "/api/brand-assets/intro_outro_wipes/wipes/wipe-portrait.webm",
+      "landscape": "/api/brand-assets/intro_outro_wipes/wipes/wipe-portrait.webm",
+      "duration": 1.6,
+      "offset": -0.76
+    },
+    "outro": {
+      "portrait": "/api/brand-assets/intro_outro_wipes/outro.webm",
+      "landscape": "/api/brand-assets/intro_outro_wipes/outro.webm",
+      "duration": 3,
+      "offset": -0.76
+    }
+  }
+}

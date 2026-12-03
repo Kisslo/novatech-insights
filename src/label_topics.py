@@ -56,6 +56,34 @@ continues with the next topic.
 Examples:
     uv run python src/label_topics.py --top 5 --dry-run
     uv run python src/label_topics.py --top 5
+
+Monitoring (#74):
+- Every run with `--source supabase` is recorded in public.pipeline_runs
+  with stage "labeling". Fixture runs read local sample data and are not
+  recorded. `--correlation-id` reuses the id of a related pipeline chain.
+- Mode "write" means `--save` without `--dry-run`; everything else is
+  "read_only". details.run_kind tells dry_run, generate and save apart.
+- If the run cannot be created in pipeline_runs, nothing is read, no Claude
+  call is made and the script stops. If the final update cannot be
+  confirmed, the script reports it and exits with code 1.
+- Recorded: topics selected, to label and excluded (with reasons), labels
+  generated and reused, Claude failures and invalid answers separately,
+  confirmed, failed and uncertain saves, the output file, token usage and
+  cost. The estimated cost and the cost from reported usage are kept apart,
+  and an unknown cost is recorded as null, never as zero. Prompts, article
+  content and keys are never recorded.
+- Status: success when all selected work is done (or reused) and the
+  outputs the mode needs are confirmed; partial when some results were
+  produced or delivered but something failed; failed when the run stopped,
+  nothing usable remained, or no save was confirmed; no_data when no topic
+  was eligible and nothing was wrong with the input.
+- Excluded topics (unusable input) are reported as warnings. Because the
+  reader fetches more pages to replace them, they only change the status
+  when they leave fewer topics than --top (partial), or none at all
+  (failed). Unusable input is never counted as an empty workload.
+- A save counts as confirmed only when Supabase returns the updated row.
+  A timeout, a lost connection, HTTP 5xx or an unreadable answer is
+  recorded as uncertain: the row may or may not have been updated.
 """
 
 import argparse
@@ -66,6 +94,7 @@ import sys
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -78,6 +107,12 @@ from content_tools import (
     estimate_cost,
     format_cost,
     positive_int,
+)
+from pipeline_monitoring import (
+    PipelineMonitoringError,
+    build_supabase_request,
+    create_pipeline_run,
+    finish_pipeline_run,
 )
 
 PROJECT_FOLDER = Path(__file__).resolve().parent.parent
@@ -356,7 +391,14 @@ def add_articles(
 
 
 class SaveError(Exception):
-    """Labels could not be saved for one topic. The message is written for the user."""
+    """Labels could not be saved for one topic. The message is written for the user.
+
+    uncertain=True means the update may still have reached the database.
+    """
+
+    def __init__(self, message: str, *, uncertain: bool = False):
+        super().__init__(message)
+        self.uncertain = uncertain
 
 
 def supabase_patch(
@@ -389,21 +431,28 @@ def supabase_patch(
                 "why_relevant_sv and llm_relevance (PR #39)."
             ) from error
         raise SaveError(
-            f"Supabase answered HTTP {error.code} when updating topic {topic_id}."
+            f"Supabase answered HTTP {error.code} when updating topic {topic_id}.",
+            uncertain=error.code >= 500,
         ) from error
     except (URLError, OSError) as error:
-        raise SaveError(f"Could not reach Supabase ({error}).") from error
+        raise SaveError(
+            f"Could not reach Supabase ({error}).", uncertain=True
+        ) from error
     except json.JSONDecodeError as error:
-        raise SaveError("Supabase did not answer with JSON.") from error
+        raise SaveError("Supabase did not answer with JSON.", uncertain=True) from error
     if not isinstance(rows, list) or len(rows) != 1:
         raise SaveError(f"topic {topic_id} was not updated (no matching row)")
 
 
-def save_labels(labels: dict, table: str) -> tuple[list, dict]:
+def save_labels(
+    labels: dict, table: str, outcomes: dict | None = None
+) -> tuple[list, dict]:
     """Save label, why_relevant_sv and llm_relevance for each labelled topic.
 
     labels maps topic id -> {"label", "why_relevant_sv", "llm_relevance"}.
     A failed topic is reported and the next one is saved.
+    outcomes, if given, gets "failed" or "uncertain" for each topic that was
+    not confirmed (used by the monitoring).
     Returns (saved topic ids, error messages by topic id).
     """
     base_url = os.getenv("SUPABASE_URL", "").strip()
@@ -415,6 +464,8 @@ def save_labels(labels: dict, table: str) -> tuple[list, dict]:
             supabase_patch(base_url, key, table, topic_id, values)
         except SaveError as error:
             errors[topic_id] = str(error)
+            if outcomes is not None:
+                outcomes[topic_id] = "uncertain" if error.uncertain else "failed"
             print(f"  NOT SAVED topic {topic_id}: {error}")
             continue
         saved.append(topic_id)
@@ -494,12 +545,27 @@ def parse_label_reply(text: str) -> dict:
 
 
 def label_topics(
-    topics: list[dict], prompts: list[str], model: str, effort: str
+    topics: list[dict],
+    prompts: list[str],
+    model: str,
+    effort: str,
+    usage: dict | None = None,
 ) -> tuple[dict, dict, float | None]:
     """One Claude call per topic. A failed topic is reported and skipped.
 
+    usage, if given, collects input_tokens, output_tokens, claude_failures
+    and invalid_responses (used by the monitoring).
     Returns (labels by topic id, error messages by topic id, total cost).
     """
+    if usage is None:
+        usage = {}
+    for name in (
+        "input_tokens",
+        "output_tokens",
+        "claude_failures",
+        "invalid_responses",
+    ):
+        usage.setdefault(name, 0)
     labels, errors = {}, {}
     total_cost: float | None = 0.0
     for topic, prompt in zip(topics, prompts):
@@ -509,14 +575,18 @@ def label_topics(
             )
         except ClaudeError as error:
             errors[topic["id"]] = str(error)
+            usage["claude_failures"] += 1
             print(f"  FAILED topic {topic['id']}: {error}")
             continue
+        usage["input_tokens"] += tokens_in
+        usage["output_tokens"] += tokens_out
 
         cost = estimate_cost(model, tokens_in, tokens_out)
         total_cost = None if cost is None or total_cost is None else total_cost + cost
         try:
             labels[topic["id"]] = parse_label_reply(text)
         except ValueError as error:
+            usage["invalid_responses"] += 1
             errors[topic["id"]] = f"invalid answer from Claude: {error}"
             print(f"  FAILED topic {topic['id']}: invalid answer ({error})")
             continue
@@ -593,10 +663,105 @@ def save_list(text: str, top: int, model: str, cost: float | None) -> Path:
     return path
 
 
+# -------------------- monitoring
+
+
+STAGE = "labeling"
+
+
+def empty_metrics() -> dict:
+    """Counters for one run, saved in pipeline_runs.metrics."""
+    return {
+        "topics_selected": 0,
+        "topics_to_label": 0,
+        "topics_excluded": 0,
+        "labels_generated": 0,
+        "labels_reused": 0,
+        "claude_failures": 0,
+        "invalid_responses": 0,
+        "saves_confirmed": 0,
+        "saves_failed": 0,
+        "saves_uncertain": 0,
+        "output_file_written": None,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "estimated_cost_usd": None,
+        "usage_cost_usd": None,
+        "duration_seconds": None,
+    }
+
+
+def empty_details(run_kind: str, source: str, top: int, model: str) -> dict:
+    """Errors, warnings and topic ids for one run (pipeline_runs.details).
+
+    Never holds prompts, article content or keys.
+    """
+    return {
+        "run_kind": run_kind,
+        "source": source,
+        "top": top,
+        "model": model,
+        "run_error": None,
+        "no_eligible_topics": False,
+        "excluded_topics": [],
+        "generation_errors": [],
+        "save_errors": [],
+        "generated_topic_ids": [],
+        "reused_topic_ids": [],
+        "confirmed_topic_ids": [],
+        "output_file": None,
+        "output_file_error": None,
+        "warnings": [],
+        "monitoring_error": None,
+    }
+
+
+def calculate_status(metrics: dict, details: dict) -> str:
+    """Final status for the run, following the rules in the module docstring."""
+    kind = details["run_kind"]
+    shortfall = (
+        metrics["topics_excluded"] > 0 and metrics["topics_selected"] < details["top"]
+    )
+    if details["run_error"] is not None:
+        if details["no_eligible_topics"] and not metrics["topics_excluded"]:
+            return "no_data"
+        if kind == "save" and metrics["saves_confirmed"] > 0:
+            return "partial"
+        return "failed"
+    if kind == "dry_run":
+        return "partial" if shortfall else "success"
+    if kind == "generate":
+        if metrics["labels_generated"] == 0:
+            return "failed"
+        complete = metrics["labels_generated"] == metrics["topics_to_label"]
+        return "success" if complete and not shortfall else "partial"
+    complete = metrics["saves_confirmed"] == metrics["topics_to_label"]
+    if complete and not shortfall:
+        return "success"
+    if metrics["saves_confirmed"] or metrics["labels_reused"]:
+        return "partial"
+    return "failed"
+
+
+def monitoring_request(url: str, key: str, *, method: str = "GET", payload=None):
+    """Send one pipeline_runs request to Supabase and return the JSON answer."""
+    request = build_supabase_request(url, key, method=method, payload=payload)
+    with urlopen(request, timeout=SUPABASE_TIMEOUT_SECONDS) as response:
+        body = response.read().decode("utf-8")
+    return json.loads(body) if body.strip() else []
+
+
+def describe_stop(error: BaseException) -> str:
+    """Short text for an error or sys.exit() that ended the run."""
+    if isinstance(error, SystemExit):
+        return str(error.code)
+    return f"Unexpected error: {type(error).__name__}: {error}"
+
+
 # -------------------- main
 
 
-def main() -> None:
+def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Label ranked topics with Claude and write a top-N list."
     )
@@ -634,16 +799,89 @@ def main() -> None:
         action="store_true",
         help="With --save: label and save all listed topics again",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--correlation-id",
+        help="Reuse the correlation ID of a related pipeline chain "
+        "(recorded with --source supabase)",
+    )
+    args = parser.parse_args(argv)
     if args.save and args.source != "supabase":
         parser.error("--save needs --source supabase")
     if args.relabel and not args.save:
         parser.error("--relabel only works together with --save")
+    return args
 
+
+def main(argv=None) -> None:
+    args = parse_args(argv)
     load_dotenv()
     model = os.getenv("CONTENT_WRITER_MODEL", "claude-sonnet-5-5")
     effort = os.getenv("CONTENT_WRITER_EFFORT", DEFAULT_EFFORT)
+    if args.dry_run:
+        run_kind = "dry_run"
+    else:
+        run_kind = "save" if args.save else "generate"
+    metrics = empty_metrics()
+    details = empty_details(run_kind, args.source, args.top, model)
 
+    if args.source != "supabase":
+        run_labeling(args, model, effort, metrics, details)
+        return
+
+    url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.getenv("SUPABASE_KEY", "").strip()
+    if not url or not key:
+        sys.exit("SUPABASE_URL and SUPABASE_KEY must be set in .env.")
+    started = perf_counter()
+    try:
+        run = create_pipeline_run(
+            monitoring_request,
+            url=url,
+            key=key,
+            stage=STAGE,
+            mode="write" if run_kind == "save" else "read_only",
+            correlation_id=args.correlation_id,
+            metrics=metrics,
+            details=details,
+        )
+    except PipelineMonitoringError as error:
+        sys.exit(f"Labeling monitoring error: {error}")
+
+    stopped = None
+    try:
+        run_labeling(args, model, effort, metrics, details)
+    except BaseException as error:  # finish the run, then raise it again
+        stopped = error
+        details["run_error"] = describe_stop(error)
+
+    metrics["duration_seconds"] = round(perf_counter() - started, 3)
+    status = calculate_status(metrics, details)
+    try:
+        finish_pipeline_run(
+            monitoring_request,
+            url=url,
+            key=key,
+            run_id=run["run_id"],
+            stage=STAGE,
+            status=status,
+            metrics=metrics,
+            details=details,
+        )
+    except PipelineMonitoringError as error:
+        details["monitoring_error"] = str(error)
+        print(f"Labeling monitoring error: {error}", file=sys.stderr)
+    print(f"Run ID: {run['run_id']} | Mode: {run_kind} | Status: {status}")
+
+    if stopped is not None:
+        raise stopped
+    if details["monitoring_error"]:
+        sys.exit(1)
+
+
+def run_labeling(
+    args: argparse.Namespace, model: str, effort: str, metrics: dict, details: dict
+) -> None:
+    """The labelling workflow. Fills in metrics and details as it goes."""
     try:
         # Check the table name before any Claude call costs money
         table = view_name("TOPICS_TABLE", DEFAULT_TOPICS_TABLE) if args.save else ""
@@ -661,10 +899,23 @@ def main() -> None:
     for item in skipped:
         print(f"Skipped topic {item['topic_id']}: {item['reason']}")
     selected = select_top(topics, args.top)
+    metrics["topics_excluded"] = len(skipped)
+    metrics["topics_selected"] = len(selected)
+    # Only the id and the reason, never the topic data that a reason may quote
+    details["excluded_topics"] = [
+        {"topic_id": item["topic_id"], "reason": item["reason"].split(": {")[0]}
+        for item in skipped
+    ]
+    if skipped:
+        details["warnings"].append(f"{len(skipped)} topics excluded (invalid data)")
     if not selected:
+        details["no_eligible_topics"] = True
         sys.exit("No topics found.")
     if len(selected) < args.top:
         print(f"Only {len(selected)} topics available (asked for {args.top}).")
+        details["warnings"].append(
+            f"Only {len(selected)} topics available (asked for {args.top})"
+        )
 
     # With --save, topics that already have labels are not paid for again
     existing = {}
@@ -673,6 +924,9 @@ def main() -> None:
             if (found := existing_labels(topic)) is not None:
                 existing[topic["id"]] = found
     to_label = [topic for topic in selected if topic["id"] not in existing]
+    metrics["labels_reused"] = len(existing)
+    metrics["topics_to_label"] = len(to_label)
+    details["reused_topic_ids"] = sorted(existing)
     if existing:
         print(
             f"Already labelled, not sent to Claude: {sorted(existing)} "
@@ -684,6 +938,7 @@ def main() -> None:
 
     prompts = [build_prompt(topic) for topic in to_label]
     cost = estimate_run_cost(model, prompts)
+    metrics["estimated_cost_usd"] = cost
 
     if args.dry_run:
         print("\n--- System prompt ---")
@@ -695,6 +950,7 @@ def main() -> None:
         print(f"Estimated cost for {len(prompts)} calls: ~{format_cost(cost)}")
         if cost is not None and cost > MAX_COST_USD:
             print(f"Warning: above the limit of ${MAX_COST_USD:.2f} per run.")
+            details["warnings"].append("Estimated cost is above the limit")
         print("Dry run: no call to Claude made.")
         if args.save:
             print("Dry run: nothing written to Supabase.")
@@ -710,16 +966,40 @@ def main() -> None:
             f"${MAX_COST_USD:.2f} per run (or unknown). Use a smaller --top."
         )
     labels, errors, real_cost = {}, {}, 0.0
+    usage = {}
     if to_label:
         print(f"Estimated cost: ~{format_cost(cost)}")
         print("Labelling topics:")
-        labels, errors, real_cost = label_topics(to_label, prompts, model, effort)
+        labels, errors, real_cost = label_topics(
+            to_label, prompts, model, effort, usage
+        )
         print(
             f"Labelled: {len(labels)} of {len(to_label)}"
             f" | Cost: {format_cost(real_cost)}"
         )
     else:
         print("Nothing to label: every topic in the list already has labels.")
+    for name in (
+        "input_tokens",
+        "output_tokens",
+        "claude_failures",
+        "invalid_responses",
+    ):
+        metrics[name] = usage.get(name, 0)
+    metrics["labels_generated"] = len(labels)
+    metrics["usage_cost_usd"] = real_cost if to_label else 0.0
+    details["generated_topic_ids"] = sorted(labels)
+    details["generation_errors"] = [
+        {
+            "topic_id": topic_id,
+            "kind": (
+                "invalid_response"
+                if message.startswith("invalid answer from Claude")
+                else "claude_error"
+            ),
+        }
+        for topic_id, message in errors.items()
+    ]
     if not labels and not existing:
         sys.exit("No topic was labelled, so nothing was saved.")
     if errors:
@@ -727,14 +1007,30 @@ def main() -> None:
 
     if args.save and labels:
         print(f"Saving labels to '{table}':")
-        saved, save_errors = save_labels(labels, table)
+        outcomes = {}
+        saved, save_errors = save_labels(labels, table, outcomes)
+        metrics["saves_confirmed"] = len(saved)
+        metrics["saves_failed"] = sum(o == "failed" for o in outcomes.values())
+        metrics["saves_uncertain"] = sum(o == "uncertain" for o in outcomes.values())
+        details["confirmed_topic_ids"] = list(saved)
+        details["save_errors"] = [
+            {"topic_id": topic_id, "outcome": outcomes[topic_id], "error": message}
+            for topic_id, message in save_errors.items()
+        ]
         print(f"Saved to Supabase: {len(saved)} of {len(labels)}")
         if save_errors:
             print(f"Not saved: {sorted(save_errors)} (labels are still in the list)")
 
     all_labels = {**existing, **labels}
     text = render_markdown(selected, all_labels, args.top, args.source, errors, skipped)
-    path = save_list(text, args.top, model, real_cost)
+    try:
+        path = save_list(text, args.top, model, real_cost)
+    except OSError as error:
+        metrics["output_file_written"] = False
+        details["output_file_error"] = f"{type(error).__name__}: {error}"
+        raise
+    metrics["output_file_written"] = True
+    details["output_file"] = path.name
     print("\n" + text)
     print(f"Saved to: {path}")
 

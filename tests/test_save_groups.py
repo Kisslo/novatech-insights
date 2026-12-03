@@ -153,6 +153,12 @@ def test_save_group_rejects_invalid_responses(monkeypatch, body):
         grouping.save_group({"articles": [{"id": 1}, {"id": 2}]})
 
 
+def fake_monitoring(url, key, *, method="GET", payload=None):
+    if method == "POST":
+        return [{"run_id": payload["run_id"]}]
+    return [{"run_id": url.split("run_id=eq.")[1].split("&")[0]}]
+
+
 def prepare_main(monkeypatch, groups, arguments):
     articles = [
         {"id": 1, "title": "Article A", "description": ""},
@@ -169,6 +175,7 @@ def prepare_main(monkeypatch, groups, arguments):
     monkeypatch.setattr(grouping, "SentenceTransformer", lambda name: FakeModel())
     monkeypatch.setattr(grouping, "build_groups", lambda items, embeddings: groups)
     monkeypatch.setattr(grouping, "print_groups", lambda items: None)
+    monkeypatch.setattr(grouping, "request_json", fake_monitoring)
 
 
 def test_main_does_not_save_by_default(monkeypatch, capsys):

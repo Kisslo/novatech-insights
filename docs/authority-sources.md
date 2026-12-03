@@ -98,3 +98,51 @@ not been applied to shared Supabase in this work.
 The Python collector reads data/sources.csv.
 CSV changes do not automatically update public.rss_feeds.
 Confirm whether an active workflow also needs the new feed records.
+
+## Additions and review (2026-11-30)
+
+Kisslo's direction document names Skatteverket, Bolagsverket and MSB as
+important authority sources. Mathias asked for more Swedish and EU-level
+authorities. Each candidate was fetched from Sweden on 2026-11-30 with the
+collector's User-Agent and parsed with collect_news.parse_date.
+
+### Added as authority
+
+| Source name | Normalized key | Language | Feed | Items | Valid | Within 7 days |
+|---|---|---|---|---:|---:|---:|
+| Skatteverket | skatteverket | sv | https://skatteverket.se/4.dfe345a107ebcc9baf800017593/12.dfe345a107ebcc9baf800017599.portlet?state=rss&sv.contenttype=text/xml;charset=UTF-8 | 10 | 10 | 1 |
+| Konsumentverket | konsumentverket | sv | https://www.konsumentverket.se/api/feed/rss/nyheter-rss/ | 15 | 15 | 1 |
+
+- Skatteverket: tax news and notices for companies, for example the legal
+  review of Microsoft 365.
+- Konsumentverket: consumer-law news and enforcement, for example fines for
+  misleading campaign prices.
+
+### Changed feed
+
+European Data Protection Board now uses https://www.edpb.europa.eu/feed/news_en
+instead of https://www.edpb.europa.eu/rss.xml_en. The old feed's newest item
+was from 13 October 2026, while the news feed had items from late November,
+including national DPA decisions. The source name and key are unchanged.
+EDPB publications (https://www.edpb.europa.eu/feed/publications_en) works but
+contains mainly formal opinions, so it was not added.
+
+### Already covered
+
+European Commission Digital Strategy ("Shaping Europe's digital future")
+is already a source. The AI Office publishes on the same site, so its news
+is covered by that feed.
+
+### Checked but not added
+
+| Candidate | Result |
+|---|---|
+| Regeringen | The only working feed lists the weekly "Regeringsärenden vecka X". No press-release feed found, so it does not suit topic grouping. |
+| EDPS | https://edps.europa.eu/feed/news_en answers 403 Forbidden to the collector. We do not work around it. |
+| ENISA | The old feed addresses answer 404. No RSS feed found. |
+| Finansinspektionen | The news feed returns invalid XML (mismatched tag), which the collector rejects. Other addresses answer 404. |
+| MCF (formerly MSB), Bolagsverket, PTS, Tillväxtverket | No RSS feed found, only email newsletters. Kept here so Kisslo can decide how to handle them. |
+| Computer Sweden | robots.txt disallows automated reading of the feed. Removed from the candidates; we do not work around robots.txt. |
+
+Seed, classification and both SQL tests include the two new sources. The seed
+test expects 36 sources, and the classification test six authority sources.

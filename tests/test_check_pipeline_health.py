@@ -31,12 +31,17 @@ def run_row(run_id, *, status="success", mode="write", stage="ranking", hours_ag
 
 
 class FakeSupabase:
-    """Answers GET requests for pipeline_runs from a list, page by page."""
+    """Answers GET requests for pipeline_runs from a list, page by page.
 
-    def __init__(self, rows, fail=None, answer=None):
+    cap: the most rows the fake server returns per request, whatever limit
+    was asked for (like a server-side row limit).
+    """
+
+    def __init__(self, rows, fail=None, answer=None, cap=None):
         self.rows = rows
         self.fail = fail
         self.answer = answer
+        self.cap = cap
         self.urls = []
         self.kwargs = []
 
@@ -49,6 +54,8 @@ class FakeSupabase:
             return self.answer
         query = parse_qs(urlparse(url).query)
         offset, limit = int(query["offset"][0]), int(query["limit"][0])
+        if self.cap is not None:
+            limit = min(limit, self.cap)
         return self.rows[offset : offset + limit]
 
 
@@ -87,7 +94,7 @@ def test_all_pages_are_read(monkeypatch):
         fake, url=URL, key=KEY, history_from=NOW - timedelta(days=1)
     )
     assert [row["run_id"] for row in result] == [f"r{i}" for i in range(5)]
-    assert len(fake.urls) == 3
+    assert len(fake.urls) == 4
 
 
 def test_exact_page_boundary_reads_one_more_page(monkeypatch):
@@ -99,6 +106,16 @@ def test_exact_page_boundary_reads_one_more_page(monkeypatch):
     )
     assert len(result) == 4
     assert len(fake.urls) == 3
+
+
+def test_server_row_cap_below_page_size_does_not_lose_rows(monkeypatch):
+    monkeypatch.setattr(cli, "PAGE_SIZE", 5)
+    rows = [run_row(f"r{i}", hours_ago=i + 1) for i in range(7)]
+    fake = FakeSupabase(rows, cap=2)
+    result = cli.fetch_pipeline_runs(
+        fake, url=URL, key=KEY, history_from=NOW - timedelta(days=1)
+    )
+    assert [row["run_id"] for row in result] == [f"r{i}" for i in range(7)]
 
 
 def test_too_many_rows_is_a_read_error_not_a_partial_history(monkeypatch):

@@ -55,8 +55,8 @@ else:
 
 ROOT = Path(__file__).resolve().parent.parent
 COLUMNS = "run_id,correlation_id,stage,mode,status,started_at,finished_at"
-PAGE_SIZE = 500
-MAX_PAGES = 40
+PAGE_SIZE = 100
+MAX_PAGES = 200
 MIN_WINDOW = timedelta(days=1)
 
 
@@ -77,20 +77,23 @@ def fetch_pipeline_runs(request, *, url, key, history_from):
     """Read runs started since history_from, plus every run still running.
 
     Runs in status running are read regardless of age, otherwise a run that
-    got stuck long ago would be invisible. Any failure, a non-list answer or
-    more rows than MAX_PAGES pages raises HistoryReadError, so the caller
-    never treats a partial history as complete.
+    got stuck long ago would be invisible. The next page starts after the rows
+    already read, and reading stops only at an empty page, so a server that
+    returns fewer rows than asked for never makes the history look complete
+    too early. Any failure, a non-list answer or a history that needs more
+    than MAX_PAGES requests raises HistoryReadError, so the caller never
+    treats a partial history as complete.
     """
     since = history_from.astimezone(UTC).isoformat()
     rows = []
-    for page in range(MAX_PAGES):
+    for _ in range(MAX_PAGES):
         query = urlencode(
             {
                 "select": COLUMNS,
                 "or": f"(started_at.gte.{since},status.eq.running)",
                 "order": "started_at.desc,run_id.asc",
                 "limit": PAGE_SIZE,
-                "offset": page * PAGE_SIZE,
+                "offset": len(rows),
             }
         )
         try:
@@ -101,11 +104,11 @@ def fetch_pipeline_runs(request, *, url, key, history_from):
             raise HistoryReadError(f"Could not read pipeline_runs: {error}") from error
         if not isinstance(batch, list):
             raise HistoryReadError("Supabase returned a non-list for pipeline_runs.")
-        rows.extend(batch)
-        if len(batch) < PAGE_SIZE:
+        if not batch:
             return rows
+        rows.extend(batch)
     raise HistoryReadError(
-        f"pipeline_runs has more than {MAX_PAGES * PAGE_SIZE} rows in the window."
+        f"pipeline_runs needs more than {MAX_PAGES} requests to read in the window."
     )
 
 

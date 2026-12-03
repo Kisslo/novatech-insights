@@ -125,6 +125,24 @@ def assess_pipeline(runs, expectations, now, *, history_from=None, stages=None):
     return result
 
 
+def required_history_window(expectations):
+    """Return how far back the history must reach for every active stage.
+
+    The caller passes now - window as history_from. Stages that are paused
+    need no history. A schedule needs the latest due occurrence, which is
+    never older than the search window used below.
+    """
+    windows = [timedelta(0)]
+    for expectation in expectations.values():
+        if expectation.paused:
+            continue
+        if expectation.max_delivery_age is not None:
+            windows.append(expectation.max_delivery_age + expectation.grace)
+        if expectation.schedule is not None:
+            windows.append(timedelta(days=_SCHEDULE_LOOKBACK_DAYS + 2))
+    return max(windows)
+
+
 def _assess_stage(stage, expectation, rows, now, history_from):
     last_due = None
     next_due = None

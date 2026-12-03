@@ -22,9 +22,10 @@ Verified in the repository:
 
 Not verified from the repository (n8n and the shared Supabase are outside it):
 
-- What runs in n8n, its triggers and its time zone. Today the stages are
-  started manually from n8n and no schedule exists. A schedule mentioned for
-  05:00 UTC may belong to the older GitHub Actions run. This is not confirmed.
+- What runs in n8n, its triggers and its time zone. No schedule is configured
+  in this repository. Whether n8n starts the stages manually or on a schedule
+  is not confirmed. A schedule mentioned for 05:00 UTC may belong to the older
+  GitHub Actions run. This is not confirmed.
 - Whether n8n creates a `correlation_id` and passes it to each stage.
 - Which migrations have been applied in the shared Supabase and when.
 
@@ -215,8 +216,8 @@ except for the values.
 - The check reads only `pipeline_runs`. A post stuck in
   `posts.status = publish_requested` is not read directly. It is caught only if
   a `publishing` run stayed in `running` (needs the publishing stage).
-- Stages run in n8n without schedules today, so missing-run detection waits for
-  the schedules.
+- No schedules are configured in `pipeline_expectations.py`, so missing-run
+  detection waits for them.
 
 ## Not built yet
 

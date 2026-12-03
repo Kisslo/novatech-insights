@@ -24,10 +24,16 @@ Run locally (only reachable from this computer; the tunnel forwards to it):
 
 import logging
 import os
+from pathlib import Path
 import secrets
+import sys
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from draft_api import router as draft_router
 from label_topics import (
@@ -41,6 +47,7 @@ from label_topics import (
 from publish_api import router as publish_router
 from revise_api import router as revise_router
 from telegram_format import format_topic
+from videofy.delivery import run_from_env
 
 load_dotenv()
 
@@ -137,3 +144,18 @@ def telegram_top(n: int = Query(DEFAULT_TOPICS, ge=1, le=MAX_TOPICS)) -> dict:
         "topics": messages,
         "skipped": skipped,
     }
+
+def _run_videofy_delivery_job() -> None:
+    """Run Videofy delivery in the background without dropping exceptions."""
+    try:
+        report = run_from_env()
+        logger.info("Videofy delivery finished: %s", report)
+    except Exception:
+        logger.exception("Videofy delivery failed")
+
+
+@app.post("/videofy/deliver", dependencies=[Depends(require_api_key)])
+def trigger_videofy_delivery(background_tasks: BackgroundTasks) -> dict:
+    """Trigger video rendering and R2 upload for approved drafts."""
+    background_tasks.add_task(_run_videofy_delivery_job)
+    return {"status": "queued"}

@@ -308,6 +308,11 @@ jobs:
             docker exec -i "$TEST_CONTAINER" \
               psql -X -U postgres -d "$test_database" \
               -v ON_ERROR_STOP=1 < sql/test_pipeline_run_correlation.sql
+
+            echo "Testing manual stale-run marking in $test_database"
+            docker exec -i "$TEST_CONTAINER" \
+              psql -X -U postgres -d "$test_database" \
+              -v ON_ERROR_STOP=1 < sql/test_mark_stale_run_failed.sql
           done
 
       - name: Test publishing workflow

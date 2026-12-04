@@ -101,8 +101,9 @@ def parse_clock_time(value):
 # Note: the stage "publishing" does not exist in public.pipeline_runs until a
 # migration adds it to the stage CHECK constraint. Do not configure it here
 # before that migration has been applied in the shared Supabase.
-# Only ranking is configured so far; no stage has a schedule because every
-# stage is started manually from n8n today.
+# Only ranking is configured so far. No stage has a schedule configured here.
+# Whether n8n starts the stages manually or on a schedule is not verified from
+# the repository.
 EXPECTATIONS = {
     "ranking": StageExpectation(
         max_running=timedelta(minutes=60),

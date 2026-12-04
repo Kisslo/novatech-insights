@@ -20,17 +20,18 @@ the system does the rest.
 
 ## Pipeline Overview
 
-The target workflow has eight steps. Steps 1–3 have working
-implementations in the repository; steps 4–8 are planned.
+The target workflow has eight steps. Steps 1–3 and the Python API
+for steps 4–6 have implementations in the repository; the n8n flow
+for steps 4–6 and steps 7–8 are in progress.
 
 | Step | Who | Tools | Result |
 |---|---|---|---|
 | 1. Fetch | System | Python, scheduled | New articles in `news` |
 | 2. Group and rank | System | Python | Topics with scores |
 | 3. Select and angle | Kisslo | Telegram | Chosen topic plus his angle |
-| 4. Generate | System | n8n with LLM | Article draft |
+| 4. Generate | System | Python API (`POST /drafts/{post_id}`), called by n8n | Article draft |
 | 5. Edit | Kisslo | Telegram | Approved or changed |
-| 6. Publish | System | n8n | Article on the website |
+| 6. Publish | System | Python API (`POST /drafts/{post_id}/publish`), called by n8n | Article on the website |
 | 7. Videofy and review | System, Kisslo | Videofy service, Telegram | Video in Cloudflare R2 |
 | 8. Caption | System | n8n with LLM | Text per channel: LinkedIn and Reels |
 
@@ -71,6 +72,34 @@ search and pasted text that n8n calls. All state lives in
 Supabase; n8n stores nothing of its own. Kisslo posts LinkedIn and
 Reels himself, since LinkedIn does not allow automated posting
 without a partner API.
+
+## Content API
+
+Decided at standup 13 Nov: article generation and publishing run in
+the Python API (`src/telegram_api.py`), not in n8n. n8n only calls
+the endpoints with the header `X-API-Key` and sends the Telegram
+messages it gets back; it never writes to Supabase (agreed 25 Nov).
+Each button carries the version Kisslo read, and only the latest
+version can be published, revised or kept.
+
+| Endpoint | n8n calls it on | n8n sends | n8n gets back |
+|---|---|---|---|
+| `POST /drafts/{post_id}` | Angle saved (`angle_received`) | `{"stance": "agree"}` (optional) | Article, LinkedIn post and `messages`; the last one has the buttons Publicera, Ändra and Skippa |
+| `POST /drafts/{post_id}/publish` | Publicera (`publish:<post_id>:<version>`) | `{"version": 3}` | WordPress link, LinkedIn post with the real link, `messages` |
+| `POST /drafts/{post_id}/revise` | Ändra (`revise:…`), after Kisslo's answer to "Vad vill du ändra?" | `{"version": 3, "change_request": "…"}` | A new version, the same fields as `POST /drafts` plus `based_on_version` |
+| `POST /drafts/{post_id}/keep` | Skippa (`keep:…`) | `{"version": 3}` | One confirmation message |
+
+Status flow in `posts.status`:
+
+- `angle_received` → `draft_generated` (first draft)
+- `draft_generated` → `publish_requested` → `published` (Publicera)
+- `draft_generated` → `changes_requested` → `draft_generated` with a
+  new version (Ändra)
+- `draft_generated` or `changes_requested` → `draft_kept` (Skippa)
+
+On 409 or 502, n8n shows `detail` to Kisslo. Request fields, errors,
+retries and n8n settings are described in
+[docs/draft-api.md](docs/draft-api.md).
 
 ## Planned Functionality
 
@@ -167,6 +196,17 @@ for the current implementation scope and limitations.
 - Processes and authority for review, approval, and publication.
 - Definition of the results metrics owned by the Data area.
 - Target environment for deployment and ongoing maintenance.
+  The Content API runs on the same server as Videofy, with Docker
+  Compose behind HTTPS.
+  - Owner and payment: Novatech owns and pays for the server.
+  - What runs on it: the Content API, the daily Python steps
+    (collect, upload, group, rank and label) and the monitoring check.
+  - Secrets (Anthropic, WordPress, Supabase): kept by Kisslo.
+    If the server stops, Kisslo restarts it.
+- Monitoring: `/drafts` and `/revise` are recorded as stage
+  `draft_generation`, and `/publish` as a new stage `publishing`.
+  `/keep` is not monitored. Posts stuck in `publish_requested` are
+  caught by the check in #77.
 
 See [the data contract](docs/article-data-contract.md) for
 remaining storage and interface decisions.

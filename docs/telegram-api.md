@@ -174,3 +174,15 @@ n8n workflow, Telegram bot, button handling, status in `topics` and the
 `posts` table (Turker); score calculation (Mathias); lifecycle of old or
 overlapping topics; cloud hosting. `llm_relevance` is an editorial
 assessment only and does not affect the score.
+
+
+## `POST /videofy/deliver`
+
+Queues a background job that runs `videofy/delivery.py` (`run_from_env()`) to render videos for eligible published drafts without a `video_url` and upload the MP4 artifacts to Cloudflare R2 (or local storage fallback)[cite: 18, 21].
+
+* **Authentication:** Requires `X-API-Key: <TELEGRAM_API_KEY>` (same key check as the other endpoints).
+* **Response (`200 OK`):**
+  ```json
+  {
+    "status": "queued"
+  }

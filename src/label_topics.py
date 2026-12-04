@@ -445,19 +445,28 @@ def supabase_patch(
 
 
 def save_labels(
-    labels: dict, table: str, outcomes: dict | None = None
+    labels: dict,
+    table: str,
+    outcomes: dict | None = None,
+    saved: list | None = None,
 ) -> tuple[list, dict]:
     """Save label, why_relevant_sv and llm_relevance for each labelled topic.
 
     labels maps topic id -> {"label", "why_relevant_sv", "llm_relevance"}.
     A failed topic is reported and the next one is saved.
     outcomes, if given, gets "failed" or "uncertain" for each topic that was
-    not confirmed (used by the monitoring).
+    not confirmed, and saved, if given, gets each confirmed topic id as soon
+    as it is confirmed (both used by the monitoring).
+    An unexpected error while saving one topic (not a SaveError, for example
+    http.client.IncompleteRead) is reported for that topic as uncertain, since
+    the update may have reached the database, and the next topic is saved.
     Returns (saved topic ids, error messages by topic id).
     """
     base_url = os.getenv("SUPABASE_URL", "").strip()
     key = os.getenv("SUPABASE_KEY", "").strip()
-    saved, errors = [], {}
+    if saved is None:
+        saved = []
+    errors = {}
     for topic_id, result in labels.items():
         values = {field: result[field] for field in LABEL_FIELDS}
         try:
@@ -467,6 +476,15 @@ def save_labels(
             if outcomes is not None:
                 outcomes[topic_id] = "uncertain" if error.uncertain else "failed"
             print(f"  NOT SAVED topic {topic_id}: {error}")
+            continue
+        except Exception as error:
+            errors[topic_id] = (
+                f"Unexpected error while saving topic {topic_id}: "
+                f"{type(error).__name__}. The update may have reached Supabase."
+            )
+            if outcomes is not None:
+                outcomes[topic_id] = "uncertain"
+            print(f"  NOT SAVED topic {topic_id}: {errors[topic_id]}")
             continue
         saved.append(topic_id)
         print(f"  SAVED     topic {topic_id}")
@@ -566,6 +584,7 @@ def label_topics(
         "invalid_responses",
     ):
         usage.setdefault(name, 0)
+    usage.setdefault("cost_usd", 0.0)
     labels, errors = {}, {}
     total_cost: float | None = 0.0
     for topic, prompt in zip(topics, prompts):
@@ -583,6 +602,7 @@ def label_topics(
 
         cost = estimate_cost(model, tokens_in, tokens_out)
         total_cost = None if cost is None or total_cost is None else total_cost + cost
+        usage["cost_usd"] = total_cost
         try:
             labels[topic["id"]] = parse_label_reply(text)
         except ValueError as error:
@@ -751,9 +771,43 @@ def monitoring_request(url: str, key: str, *, method: str = "GET", payload=None)
     return json.loads(body) if body.strip() else []
 
 
-def describe_stop(error: BaseException) -> str:
-    """Short text for an error or sys.exit() that ended the run."""
+def record_usage(metrics: dict, usage: dict) -> None:
+    """Copy token counts, failures and cost from label_topics into metrics."""
+    for name in (
+        "input_tokens",
+        "output_tokens",
+        "claude_failures",
+        "invalid_responses",
+    ):
+        metrics[name] = usage.get(name, 0)
+    metrics["usage_cost_usd"] = usage.get("cost_usd", 0.0)
+
+
+def exclusion_reason_code(reason: str) -> str:
+    """A fixed code for why a topic was excluded, never the topic data itself.
+
+    The reason texts come from normalize_topic. Only a field name made of
+    letters, digits and underscores is kept; everything else is dropped.
+    """
+    field = re.search(r"'(\w+)'", reason)
+    name = field.group(1) if field else "field"
+    if reason.startswith("article in topic"):
+        return f"article_missing_{name}"
+    if reason.startswith("topic is missing"):
+        return f"topic_missing_{name}"
+    if reason.endswith("has no articles"):
+        return "topic_without_articles"
+    return "invalid_topic_data"
+
+
+def describe_stop(error: BaseException) -> str | None:
+    """Short text for an error or sys.exit() that ended the run.
+
+    sys.exit() and sys.exit(0) are a normal end, not an error: None.
+    """
     if isinstance(error, SystemExit):
+        if error.code in (None, 0):
+            return None
         return str(error.code)
     return f"Unexpected error: {type(error).__name__}: {error}"
 
@@ -901,9 +955,9 @@ def run_labeling(
     selected = select_top(topics, args.top)
     metrics["topics_excluded"] = len(skipped)
     metrics["topics_selected"] = len(selected)
-    # Only the id and the reason, never the topic data that a reason may quote
+    # Only the id and a fixed reason code, never the topic data
     details["excluded_topics"] = [
-        {"topic_id": item["topic_id"], "reason": item["reason"].split(": {")[0]}
+        {"topic_id": item["topic_id"], "reason": exclusion_reason_code(item["reason"])}
         for item in skipped
     ]
     if skipped:
@@ -970,24 +1024,21 @@ def run_labeling(
     if to_label:
         print(f"Estimated cost: ~{format_cost(cost)}")
         print("Labelling topics:")
-        labels, errors, real_cost = label_topics(
-            to_label, prompts, model, effort, usage
-        )
+        try:
+            labels, errors, real_cost = label_topics(
+                to_label, prompts, model, effort, usage
+            )
+        finally:
+            # Also after an unexpected error: calls already made are paid for
+            record_usage(metrics, usage)
         print(
             f"Labelled: {len(labels)} of {len(to_label)}"
             f" | Cost: {format_cost(real_cost)}"
         )
     else:
         print("Nothing to label: every topic in the list already has labels.")
-    for name in (
-        "input_tokens",
-        "output_tokens",
-        "claude_failures",
-        "invalid_responses",
-    ):
-        metrics[name] = usage.get(name, 0)
+        record_usage(metrics, {"cost_usd": 0.0})
     metrics["labels_generated"] = len(labels)
-    metrics["usage_cost_usd"] = real_cost if to_label else 0.0
     details["generated_topic_ids"] = sorted(labels)
     details["generation_errors"] = [
         {
@@ -1007,12 +1058,17 @@ def run_labeling(
 
     if args.save and labels:
         print(f"Saving labels to '{table}':")
-        outcomes = {}
-        saved, save_errors = save_labels(labels, table, outcomes)
-        metrics["saves_confirmed"] = len(saved)
-        metrics["saves_failed"] = sum(o == "failed" for o in outcomes.values())
-        metrics["saves_uncertain"] = sum(o == "uncertain" for o in outcomes.values())
-        details["confirmed_topic_ids"] = list(saved)
+        outcomes, saved = {}, []
+        try:
+            saved, save_errors = save_labels(labels, table, outcomes, saved)
+        finally:
+            # Also after an unexpected error: confirmed saves are kept
+            metrics["saves_confirmed"] = len(saved)
+            metrics["saves_failed"] = sum(o == "failed" for o in outcomes.values())
+            metrics["saves_uncertain"] = sum(
+                o == "uncertain" for o in outcomes.values()
+            )
+            details["confirmed_topic_ids"] = list(saved)
         details["save_errors"] = [
             {"topic_id": topic_id, "outcome": outcomes[topic_id], "error": message}
             for topic_id, message in save_errors.items()

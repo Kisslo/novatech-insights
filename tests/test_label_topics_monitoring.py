@@ -1,5 +1,6 @@
 """Monitoring of topic labelling (#74). Supabase and Claude are always simulated."""
 
+import http.client
 import io
 import json
 from urllib.error import HTTPError, URLError
@@ -232,8 +233,8 @@ def test_only_invalid_input_is_failed_not_empty(scenario):
     assert finished["status"] == "failed"
     assert finished["metrics"]["topics_excluded"] == 2
     assert finished["details"]["excluded_topics"] == [
-        {"topic_id": 1, "reason": "article in topic 1 has no 'title'"},
-        {"topic_id": 2, "reason": "article in topic 2 has no 'link'"},
+        {"topic_id": 1, "reason": "article_missing_title"},
+        {"topic_id": 2, "reason": "article_missing_link"},
     ]
 
 
@@ -334,6 +335,78 @@ def test_uncertain_save_is_not_confirmed(scenario, answer):
     assert finished["metrics"]["saves_uncertain"] == 1
     assert finished["metrics"]["saves_failed"] == 0
     assert finished["details"]["save_errors"][0]["outcome"] == "uncertain"
+
+
+def test_unexpected_save_error_keeps_earlier_confirmed_saves(scenario):
+    scenario.overview = [overview_row(1), overview_row(2), overview_row(3)]
+    scenario.articles = [article_row(1), article_row(2), article_row(3)]
+    scenario.saves = [updated_row, updated_row, http.client.IncompleteRead(b"")]
+
+    finished = scenario.run("--save", "--top", "3")
+
+    assert finished["status"] == "partial"
+    metrics = finished["metrics"]
+    assert metrics["saves_confirmed"] == 2
+    assert metrics["saves_uncertain"] == 1
+    assert metrics["saves_failed"] == 0
+    assert finished["details"]["confirmed_topic_ids"] == [1, 2]
+    [error] = finished["details"]["save_errors"]
+    assert error["topic_id"] == 3
+    assert error["outcome"] == "uncertain"
+    assert "IncompleteRead" in error["error"]
+
+
+def test_unexpected_claude_error_keeps_tokens_and_cost(scenario):
+    scenario.replies = [GOOD_REPLY, RuntimeError("connection dropped")]
+
+    with pytest.raises(RuntimeError):
+        scenario.run()
+
+    finished = scenario.monitoring.finished()
+    assert finished["status"] == "failed"
+    metrics = finished["metrics"]
+    assert metrics["input_tokens"] == 300
+    assert metrics["output_tokens"] == 100
+    assert metrics["usage_cost_usd"] > 0
+
+
+def test_unexpected_error_in_save_labels_keeps_confirmed_saves(scenario, monkeypatch):
+    real_patch = labeling.supabase_patch
+    calls = []
+
+    def patch_then_crash(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        return real_patch(*args, **kwargs)
+
+    monkeypatch.setattr(labeling, "supabase_patch", patch_then_crash)
+
+    with pytest.raises(KeyboardInterrupt):
+        scenario.run("--save")
+
+    finished = scenario.monitoring.finished()
+    assert finished["status"] == "partial"  # one save reached Supabase
+    assert finished["metrics"]["saves_confirmed"] == 1
+    assert finished["details"]["confirmed_topic_ids"] == [1]
+
+
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [
+        ("article in topic 4 has no 'title'", "article_missing_title"),
+        ("topic is missing 'score': {'id': 4}", "topic_missing_score"),
+        ("topic 4 has no articles", "topic_without_articles"),
+        ("something else: {'a': 1}", "invalid_topic_data"),
+    ],
+)
+def test_exclusion_reason_codes(reason, code):
+    assert labeling.exclusion_reason_code(reason) == code
+
+
+@pytest.mark.parametrize("code", [None, 0])
+def test_clean_exit_is_not_an_error(code):
+    assert labeling.describe_stop(SystemExit(code)) is None
 
 
 def test_output_file_failure_in_generation_run_is_failed(scenario, monkeypatch):

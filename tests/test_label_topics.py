@@ -26,6 +26,19 @@ from src.label_topics import (
     supabase_patch,
 )
 
+
+@pytest.fixture(autouse=True)
+def fake_monitoring(monkeypatch):
+    """pipeline_runs is always simulated here (see test_label_topics_monitoring.py)."""
+
+    def answer(url, key, *, method="GET", payload=None):
+        if method == "POST":
+            return [{"run_id": payload["run_id"]}]
+        return [{"run_id": url.split("run_id=eq.")[1].split("&")[0]}]
+
+    monkeypatch.setattr("src.label_topics.monitoring_request", answer)
+
+
 GOOD_REPLY = (
     '{"label": "Ny AI-vägledning", '
     '"why_relevant_sv": "Viktigt för småföretag.", "llm_relevance": 4}'

@@ -242,6 +242,7 @@ def test_store_error_uncertainty_defaults_to_false():
         HTTPError("u", 500, "Server Error", {}, None),
         URLError("timed out"),
         TimeoutError("timed out"),
+        http.client.IncompleteRead(b""),
     ],
 )
 def test_call_function_marks_server_and_network_errors_uncertain(

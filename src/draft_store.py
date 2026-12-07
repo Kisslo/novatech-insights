@@ -28,10 +28,10 @@ Settings in .env (only for supabase):
     TOPICS_OVERVIEW_VIEW, TOPICS_ARTICLES_VIEW   (same as label_topics.py)
 """
 
+import http.client
 import json
 import os
 import re
-import http.client
 from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError

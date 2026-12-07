@@ -41,6 +41,7 @@ from label_topics import (
 from publish_api import router as publish_router
 from revise_api import router as revise_router
 from telegram_format import format_topic
+from telegram_reporting_api import router as telegram_reporting_router
 
 load_dotenv()
 
@@ -83,6 +84,8 @@ app.include_router(draft_router, dependencies=[Depends(require_api_key)])
 app.include_router(publish_router, dependencies=[Depends(require_api_key)])
 # POST /drafts/{post_id}/revise and /keep live in revise_api.py (issue #67).
 app.include_router(revise_router, dependencies=[Depends(require_api_key)])
+# n8n reports Telegram handover outcomes here; reports are written by Python.
+app.include_router(telegram_reporting_router, dependencies=[Depends(require_api_key)])
 
 
 def check_message(topic: dict) -> None:

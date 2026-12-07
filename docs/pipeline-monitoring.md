@@ -73,8 +73,9 @@ Decided chains:
 - The post chain (after Kisslo chooses Write) has its own `correlation_id`,
   linked to the topic with `topic_id` inside `details`. There is no `topic_id`
   column. A later step in a new n8n execution reuses the `correlation_id` of the
-  latest run with the same `topic_id`. The lookup is made in Python, not in n8n,
-  because n8n never writes to Supabase.
+  latest run with the same `topic_id`. The lookup is made in Python, not in n8n.
+  n8n writes workflow state to `posts` and `topics`, but never writes monitoring
+  rows to `pipeline_runs`.
 - There is no index on `details`. Data volumes are small.
 
 ## Draft generation (#75)
@@ -241,8 +242,9 @@ except for the values.
 ## Known limits
 
 - Monitoring can show that the top list was produced, but it cannot confirm that
-  the Telegram message reached Kisslo. n8n does not write to Supabase, and a
-  confirmation would need a report back from n8n.
+  the Telegram message reached Kisslo. n8n writes workflow state to `posts` and
+  `topics`, but never writes monitoring rows to `pipeline_runs`; delivery
+  confirmation requires a report from n8n through Python.
 - The check reads only `pipeline_runs`. A post stuck in
   `posts.status = publish_requested` is not read directly. It is caught only if
   a `publishing` run stayed in `running` (needs the publishing stage).

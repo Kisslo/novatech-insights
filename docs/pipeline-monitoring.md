@@ -74,8 +74,31 @@ Decided chains:
   linked to the topic with `topic_id` inside `details`. There is no `topic_id`
   column. A later step in a new n8n execution reuses the `correlation_id` of the
   latest run with the same `topic_id`. The lookup is made in Python, not in n8n,
-  because n8n never writes to Supabase. This lookup is not built yet.
+  because n8n never writes to Supabase.
 - There is no index on `details`. Data volumes are small.
+
+## Draft generation (#75)
+
+With `TELEGRAM_SOURCE=supabase`, `POST /drafts/{post_id}` starts a
+`draft_generation` run after the post row is read and before status, topic and
+input checks. Failures before that read do not create a run. Dry runs use
+`read_only`; real calls use `write`. The endpoint returns `run_id`,
+`correlation_id` and `monitoring_error`. With the fixture source, monitoring is
+inactive and the response is unchanged.
+
+A run is `success` only when a dry-run preview is produced or a real draft save
+is confirmed. Everything else is `failed`, including rejected requests;
+rejections have `details.outcome = request_rejected` and a `reason_code`.
+Warnings and review fallback do not change success.
+
+Metrics record Claude token counts, known usage cost, dry-run estimated cost,
+duration, draft word count and unverified-tag count. Details record the action,
+run kind, post and topic ids, stance, model, furthest phase, outcome, HTTP
+status and rejection reason where applicable, review state and review-guard
+result, warning count, saved draft id/version, save outcome and a
+`monitoring_error` field (null on the row; a finish failure is returned
+separately). They never record article or LinkedIn text, reviewer notes,
+Kisslo's angle, prompts or keys.
 
 ## Time
 
@@ -223,6 +246,5 @@ except for the values.
 
 - Schedules for any stage, and a place to run the check automatically.
 - Alerts. They are added after this check, if time allows.
-- The stage `publishing`, instrumentation of publish and revise, and the lookup
-  of `correlation_id` by `topic_id`.
-- Instrumentation of labeling (#74), draft generation (#75) and Telegram (#76).
+- The stage `publishing` and instrumentation of publish and revise.
+- Instrumentation of labeling (#74) and Telegram (#76).

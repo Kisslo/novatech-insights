@@ -21,7 +21,8 @@ Answers:
     409  the post's status does not allow a draft, the topic or angle cannot
          be used, or a draft is already being written for this post
     422  invalid body, for example an unknown stance
-    502  Supabase or Claude failed; no draft was saved by this call
+    502  Supabase or Claude failed; a save may have an uncertain outcome
+    502  "Could not start monitoring" before Claude or a write
 
 A real call takes 30–60 seconds and costs money. dry_run=true makes no call
 to Claude and saves nothing: it checks the post and returns the prompt and
@@ -41,6 +42,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict
 
+from api_monitoring import ApiRun
 from content_tools import ClaudeError, call_claude, estimate_cost
 from draft_article import (
     DEFAULT_EFFORT,
@@ -273,23 +275,18 @@ def format_messages(
     return messages
 
 
-def read_post_and_topic(source: str, post_id: int) -> tuple[dict, dict]:
-    """Read the post and its topic. Store errors become HTTP answers.
+def read_post(source: str, post_id: int) -> dict:
+    """Read the post. Store errors become HTTP answers.
 
     The details stay in the server log; the caller only gets a short message.
     """
     try:
-        post = load_post(source, post_id)
-        check_can_generate(post)
-        topic = load_topic(source, post["topic_id"])
+        return load_post(source, post_id)
     except PostNotFound:
         raise HTTPException(status_code=404, detail="Post not found") from None
-    except PostNotReady as error:
-        raise HTTPException(status_code=409, detail=str(error)) from None
     except StoreError as error:
         logger.error("Could not read post %s: %s", post_id, error)
         raise HTTPException(status_code=502, detail="Could not read the post") from None
-    return post, topic
 
 
 # -------------------- endpoint
@@ -310,43 +307,123 @@ def create_draft(
     model = os.getenv("CONTENT_WRITER_MODEL", DEFAULT_MODEL)
     effort = os.getenv("CONTENT_WRITER_EFFORT", DEFAULT_EFFORT)
 
-    post, topic = read_post_and_topic(source, post_id)
-    angle = post.get("kisslo_angle") or ""
-    try:
-        check_inputs(topic, angle, stance)
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from None
+    post = read_post(source, post_id)
+    run_kind = "dry_run" if dry_run else "real"
+    details = {
+        "action": "generate",
+        "run_kind": run_kind,
+        "post_id": post_id,
+        "topic_id": post["topic_id"],
+        "stance": stance,
+        "model": model,
+        "phase_reached": "read_post",
+        "reviewed": False,
+        "review_guard_kept_original": None,
+        "warnings_count": 0,
+        "draft_id": None,
+        "version": None,
+        "save_outcome": "not_attempted",
+        "monitoring_error": None,
+    }
+    api_run = ApiRun.start(
+        "draft_generation",
+        "read_only" if dry_run else "write",
+        post_id,
+        post["topic_id"],
+        details,
+        ("draft_generation",),
+    )
+    metrics = {
+        "tokens_in": None,
+        "tokens_out": None,
+        "usage_cost_usd": None,
+        "estimated_cost_usd": None,
+        "draft_words": None,
+        "unverified_tags": None,
+    }
+    run_finished = False
+    finish_error = None
+    in_progress_added = False
 
-    if dry_run:
-        prompt = build_draft_prompt(topic, angle, stance)
-        return {
-            "dry_run": True,
-            "source": source,
-            "post_id": post_id,
-            "topic_id": topic["id"],
-            "stance": stance,
-            "model": model,
-            "estimate": estimate_draft_cost(model, prompt),
-            "prompt": prompt,
-        }
+    def finish_run(status):
+        nonlocal run_finished, finish_error
+        if api_run is not None and not run_finished:
+            run_finished = True
+            finish_error = api_run.finish(status, metrics, details)
 
-    with _in_progress_lock:
-        if post_id in _in_progress:
-            raise HTTPException(
-                status_code=409,
-                detail=f"A draft is already being written for post {post_id}.",
-            )
-        _in_progress.add(post_id)
     try:
         try:
-            # Asked before Claude is called, so that a missing drafts table
-            # is found before any money is spent.
+            check_can_generate(post)
+        except PostNotReady as error:
+            details["reason_code"] = "post_status"
+            raise HTTPException(status_code=409, detail=str(error)) from None
+
+        details["phase_reached"] = "read_topic"
+        try:
+            topic = load_topic(source, post["topic_id"])
+        except PostNotFound:
+            raise HTTPException(status_code=404, detail="Post not found") from None
+        except PostNotReady as error:
+            raise HTTPException(status_code=409, detail=str(error)) from None
+        except StoreError as error:
+            logger.error("Could not read post %s: %s", post_id, error)
+            raise HTTPException(
+                status_code=502, detail="Could not read the post"
+            ) from None
+
+        angle = post.get("kisslo_angle") or ""
+        details["phase_reached"] = "check_inputs"
+        try:
+            check_inputs(topic, angle, stance)
+        except ValueError as error:
+            details["reason_code"] = "inputs_unusable"
+            raise HTTPException(status_code=409, detail=str(error)) from None
+
+        if dry_run:
+            prompt = build_draft_prompt(topic, angle, stance)
+            estimate = estimate_draft_cost(model, prompt)
+            metrics["estimated_cost_usd"] = estimate["max_cost_usd"]
+            details.update(phase_reached="respond", outcome="completed")
+            finish_run("success")
+            response = {
+                "dry_run": True,
+                "source": source,
+                "post_id": post_id,
+                "topic_id": topic["id"],
+                "stance": stance,
+                "model": model,
+                "estimate": estimate,
+                "prompt": prompt,
+            }
+            if api_run is not None:
+                response.update(
+                    run_id=api_run.run_id,
+                    correlation_id=api_run.correlation_id,
+                    monitoring_error=finish_error,
+                )
+            return response
+
+        with _in_progress_lock:
+            if post_id in _in_progress:
+                details["reason_code"] = "duplicate_request"
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"A draft is already being written for post {post_id}.",
+                )
+            _in_progress.add(post_id)
+            in_progress_added = True
+        details["phase_reached"] = "check_save"
+        # Asked before Claude is called, so that a missing drafts table
+        # is found before any money is spent.
+        try:
             check_can_save(source)
         except StoreError as error:
             logger.error("Drafts cannot be saved: %s", error)
             raise HTTPException(
                 status_code=502, detail="Drafts cannot be saved"
             ) from None
+
+        details["phase_reached"] = "generate"
         try:
             draft = write_draft(topic, angle, stance, model, effort, call=call_claude)
         except (ClaudeError, ValueError) as error:
@@ -354,24 +431,77 @@ def create_draft(
             raise HTTPException(
                 status_code=502, detail="Could not write the draft"
             ) from None
+
+        details.update(
+            reviewed=draft["reviewed"],
+            warnings_count=len(draft["warnings"]),
+        )
+        metrics.update(
+            tokens_in=draft["tokens_in"],
+            tokens_out=draft["tokens_out"],
+            usage_cost_usd=draft["cost"],
+            draft_words=draft["stats"]["words"],
+            unverified_tags=draft["stats"]["unverified"],
+        )
+        details["phase_reached"] = "save"
         row = build_row(post, draft, stance, model)
         try:
             saved = save_version(source, post, row)
         except PostNotFound:
+            details.update(
+                outcome="request_rejected",
+                reason_code="status_changed_during_generation",
+                save_outcome="failed",
+            )
             raise HTTPException(status_code=404, detail="Post not found") from None
         except PostNotReady as error:
             # The status changed while the draft was being written.
+            details.update(
+                outcome="request_rejected",
+                reason_code="status_changed_during_generation",
+                save_outcome="failed",
+            )
             raise HTTPException(status_code=409, detail=str(error)) from None
         except StoreError as error:
+            details.update(
+                outcome="infrastructure_failure",
+                save_outcome="uncertain" if error.uncertain else "failed",
+            )
             logger.error("Could not save the draft for post %s: %s", post_id, error)
             raise HTTPException(
                 status_code=502, detail="Could not save the draft"
             ) from None
+        details.update(
+            draft_id=saved["draft_id"],
+            version=saved["version"],
+            save_outcome="confirmed",
+            phase_reached="respond",
+            outcome="completed",
+        )
+        finish_run("success")
+    except HTTPException as error:
+        details["http_status"] = error.status_code
+        if "outcome" not in details:
+            if error.status_code == 409:
+                details["outcome"] = "request_rejected"
+                details.setdefault("reason_code", "post_status")
+            else:
+                details["outcome"] = "infrastructure_failure"
+        raise
+    except Exception:
+        details.update(outcome="infrastructure_failure", http_status=500)
+        logger.exception("Draft generation failed for post %s", post_id)
+        raise
     finally:
-        with _in_progress_lock:
-            _in_progress.discard(post_id)
+        if in_progress_added:
+            with _in_progress_lock:
+                _in_progress.discard(post_id)
+        if api_run is not None and not run_finished:
+            if "outcome" not in details:
+                details["outcome"] = "infrastructure_failure"
+            finish_run("failed")
 
-    return {
+    response = {
         "dry_run": False,
         "source": source,
         "post_id": post_id,
@@ -392,3 +522,10 @@ def create_draft(
         "reviewer_notes": row["reviewer_notes"],
         "source_news_ids": draft["source_news_ids"],
     }
+    if api_run is not None:
+        response.update(
+            run_id=api_run.run_id,
+            correlation_id=api_run.correlation_id,
+            monitoring_error=finish_error,
+        )
+    return response

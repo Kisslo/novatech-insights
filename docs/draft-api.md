@@ -144,14 +144,20 @@ Example from `tests/fixtures/sample_posts.json` (shortened):
 | `messages[-1].buttons` | Three buttons: **Publicera** `publish:<post_id>:<version>`, **Ändra** `revise:<post_id>:<version>`, **Skippa** `keep:<post_id>:<version>`. Only the last message has buttons |
 | `article`, `linkedin` | Full texts in Markdown. `[LÄNK]` is replaced with the article's link when it is published |
 | `reviewer_notes` | For Kisslo, never published |
+| `run_id`, `correlation_id` | Present only with `TELEGRAM_SOURCE=supabase`; identifies this pipeline run and its related post runs |
+| `monitoring_error` | Present only with `TELEGRAM_SOURCE=supabase`; `null` when the run was recorded, otherwise a short message that finishing the monitoring row failed. The draft response is still successful |
 
 With `?dry_run=true` the response has `dry_run: true`, `model`, the full
 `prompt` for call 1 and an `estimate`
 (`input_tokens`, `max_output_tokens`, `max_cost_usd`).
+Supabase calls also include `run_id`, `correlation_id` and `monitoring_error`.
+Dry runs are recorded in `read_only` mode; real calls use `write`.
 
 ### Errors
 
-On every error no draft is saved by this call and the post keeps its status.
+For errors before or during generation, no draft is saved by this call and the
+post keeps its status. A save error with an uncertain outcome may have
+committed; do not assume that nothing was written or retry blindly.
 
 | Status | When | Body |
 |---|---|---|
@@ -159,14 +165,15 @@ On every error no draft is saved by this call and the post keeps its status.
 | 404 | No post with this id | `{"detail": "Post not found"}` |
 | 409 | The post's status does not allow a draft, the topic has no label or articles, the angle is empty or too long, or a draft is already being written for the post | A message that says which |
 | 422 | Invalid body (unknown `stance` or field) or `post_id` | FastAPI validation message |
-| 502 | Supabase could not be read or written, the drafts table is missing, or Claude failed | `{"detail": "..."}`, details only in the server log |
+| 502 | Supabase could not be read or written, the drafts table is missing, or Claude failed | `{"detail": "..."}`, details only in the server log; a save error may have an uncertain outcome |
+| 502 | Monitoring could not be started after reading the post | `{"detail": "Could not start monitoring"}`; no Claude call or write is made |
 | 503 | `TELEGRAM_API_KEY` missing or too short on the server | `{"detail": "API key is not configured"}` |
 | 500 | `TELEGRAM_SOURCE` is not `fixture` or `supabase` | `{"detail": "Server is not configured"}` |
 
 If the post's status changes while the draft is being written (for example
 Kisslo presses something else in Telegram), the save is refused with 409 and
 nothing is saved: the draft row and the status change happen in one
-transaction.
+transaction. The rejected attempt is recorded as a failed monitoring run.
 
 ## Buttons under the draft
 

@@ -100,6 +100,13 @@ result, warning count, saved draft id/version, save outcome and a
 separately). They never record article or LinkedIn text, reviewer notes,
 Kisslo's angle, prompts or keys.
 
+`review_guard_kept_original` is `true` when the review guard kept the text from
+the first call for the article or the LinkedIn post, and `false` when the
+reviewed texts were used. It is `null` when the review did not run (the review
+call failed or its answer could not be read) and for runs that ended before
+generation, such as dry runs and rejected requests. It does not change the run
+status.
+
 ## Time
 
 - Stored and compared times are UTC. Schedules are written as local clock time

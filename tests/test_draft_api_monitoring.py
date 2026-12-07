@@ -457,3 +457,13 @@ def test_fixture_source_records_nothing_and_keeps_answer_shape(api, monkeypatch)
     assert response.status_code == 200
     assert not {"run_id", "correlation_id", "monitoring_error"} & response.json().keys()
     assert api["calls"] == []
+
+
+@pytest.mark.parametrize("kept", [True, False, None])
+def test_review_guard_outcome_is_recorded(api, kept):
+    api["draft"]["review_guard_kept_original"] = kept
+
+    response = post_draft()
+
+    assert response.status_code == 200
+    assert final_details(api)["review_guard_kept_original"] is kept

@@ -434,6 +434,7 @@ def create_draft(
 
         details.update(
             reviewed=draft["reviewed"],
+            review_guard_kept_original=draft.get("review_guard_kept_original"),
             warnings_count=len(draft["warnings"]),
         )
         metrics.update(

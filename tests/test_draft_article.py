@@ -530,6 +530,25 @@ def test_write_draft_keeps_first_text_when_review_fails(review, message):
     assert "The text is from the first call." in draft["warnings"][0]
 
 
+@pytest.mark.parametrize(
+    ("review", "expected"),
+    [
+        (None, False),  # the standard review leaves the text unchanged
+        (
+            make_review(article=make_article() + "\n- Ny källa – https://other.se/x"),
+            True,
+        ),
+        (make_review(linkedin=LINKEDIN + " Se https://x.se/1"), True),
+        (ClaudeError("Rate limit reached."), None),
+        ("Inga taggar här", None),
+    ],
+)
+def test_write_draft_reports_whether_the_guard_kept_the_original(review, expected):
+    draft = write_draft(TOPIC, ANGLE, call=fake_call(make_response(), review))
+
+    assert draft["review_guard_kept_original"] is expected
+
+
 def test_write_draft_checks_inputs_before_calling_claude():
     calls = []
 

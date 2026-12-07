@@ -403,6 +403,15 @@ def test_missing_monitoring_settings_gives_502_before_claude(api, monkeypatch, s
     assert api["save_calls"] == []
 
 
+def test_trailing_slash_in_supabase_url_is_handled(api, monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://test.supabase.co/")
+
+    response = post_draft()
+
+    assert response.status_code == 200
+    assert all("//rest/v1" not in call[0] for call in api["calls"])
+
+
 def test_finish_failure_keeps_successful_draft_and_sets_monitoring_error(api):
     api["fail_finish"] = True
 

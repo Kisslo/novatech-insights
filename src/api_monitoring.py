@@ -51,7 +51,7 @@ class ApiRun:
             return None
 
         started_clock = time.monotonic()
-        url = os.getenv("SUPABASE_URL", "").strip()
+        url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
         key = os.getenv("SUPABASE_KEY", "").strip()
         try:
             if not url or not key:

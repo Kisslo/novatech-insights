@@ -31,6 +31,7 @@ Settings in .env (only for supabase):
 import json
 import os
 import re
+import http.client
 from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -175,7 +176,7 @@ def call_function(name: str, arguments: dict, migration: str = "010") -> list[di
         raise StoreError(
             f"Supabase answered HTTP {error.code} for '{name}': {message[:200]}",
         ) from error
-    except (URLError, OSError) as error:
+    except (URLError, OSError, http.client.HTTPException) as error:
         raise StoreError(
             f"Could not reach Supabase ({error}).", uncertain=True
         ) from error

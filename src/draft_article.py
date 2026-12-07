@@ -748,10 +748,14 @@ def review_and_check(
     Shared by write_draft and revise_draft. If the review call fails, the
     text from the first call is kept with a warning (the first call is
     already paid for). `tokens_in` and `tokens_out` are from the first call;
-    the result has both calls together.
+    the result has both calls together. `review_guard_kept_original` is True
+    if the guard kept the text from the first call for the article or the
+    LinkedIn post, False if the reviewed texts were used, and None if the
+    review did not run.
     """
     review_notes = ""
     reviewed = False
+    guard_kept_original = None
     try:
         review_response, review_in, review_out = call(
             model,
@@ -775,6 +779,7 @@ def review_and_check(
             ]
         else:
             parts, review_warnings = apply_review(parts, review)
+            guard_kept_original = bool(review_warnings)
             review_notes = review["review_notes"]
             reviewed = True
 
@@ -782,6 +787,7 @@ def review_and_check(
         **parts,
         "review_notes": review_notes,
         "reviewed": reviewed,
+        "review_guard_kept_original": guard_kept_original,
         "warnings": review_warnings + check_draft(parts, topic["articles"]),
         "stats": draft_stats(parts),
         "source_news_ids": source_news_ids(topic),

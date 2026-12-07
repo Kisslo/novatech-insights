@@ -28,6 +28,7 @@ Settings in .env (only for supabase):
     TOPICS_OVERVIEW_VIEW, TOPICS_ARTICLES_VIEW   (same as label_topics.py)
 """
 
+import http.client
 import json
 import os
 import re
@@ -74,7 +75,12 @@ class StoreError(Exception):
     """A post, topic or draft could not be read or saved.
 
     The message is written for the server log, not for the caller.
+    `uncertain` is true when a failed write may have reached the database.
     """
+
+    def __init__(self, message: str, *, uncertain: bool = False):
+        super().__init__(message)
+        self.uncertain = uncertain
 
 
 class PostNotFound(StoreError):
@@ -148,6 +154,11 @@ def call_function(name: str, arguments: dict, migration: str = "010") -> list[di
             body = response.read().decode("utf-8")
     except HTTPError as error:
         message = error_message(error)
+        if error.code >= 500:
+            raise StoreError(
+                f"Supabase answered HTTP {error.code} for '{name}': {message[:200]}",
+                uncertain=True,
+            ) from error
         if "does not exist" in message and message.startswith("Post "):
             raise PostNotFound(message) from error
         if message.startswith("Post ") and " cannot " in message:
@@ -163,10 +174,16 @@ def call_function(name: str, arguments: dict, migration: str = "010") -> list[di
                 f"Is migration {migration} run?"
             ) from error
         raise StoreError(
-            f"Supabase answered HTTP {error.code} for '{name}': {message[:200]}"
+            f"Supabase answered HTTP {error.code} for '{name}': {message[:200]}",
         ) from error
-    except (URLError, OSError) as error:
-        raise StoreError(f"Could not reach Supabase ({error}).") from error
+    except (URLError, OSError, http.client.HTTPException) as error:
+        raise StoreError(
+            f"Could not reach Supabase ({error}).", uncertain=True
+        ) from error
+    except UnicodeDecodeError as error:
+        raise StoreError(
+            "Supabase did not answer with JSON.", uncertain=True
+        ) from error
 
     if not body.strip():
         # A function that returns void: PostgREST answers 204 No Content.
@@ -174,8 +191,10 @@ def call_function(name: str, arguments: dict, migration: str = "010") -> list[di
         return []
     try:
         rows = json.loads(body)
-    except json.JSONDecodeError as error:
-        raise StoreError("Supabase did not answer with JSON.") from error
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise StoreError(
+            "Supabase did not answer with JSON.", uncertain=True
+        ) from error
     if rows is None:
         # Older PostgREST versions answer 200 with null for void.
         return []
@@ -346,7 +365,10 @@ def save_version(source: str, post: dict, row: dict) -> dict:
         },
     )
     if len(rows) != 1 or "draft_id" not in rows[0] or "version" not in rows[0]:
-        raise StoreError(f"Unexpected answer from {SAVE_FUNCTION} for post {post_id}.")
+        raise StoreError(
+            f"Unexpected answer from {SAVE_FUNCTION} for post {post_id}.",
+            uncertain=True,
+        )
     return {
         "draft_id": rows[0]["draft_id"],
         "version": rows[0]["version"],

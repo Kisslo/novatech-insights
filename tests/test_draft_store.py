@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 from urllib.error import HTTPError, URLError
@@ -231,6 +232,43 @@ def test_read_error_becomes_store_error_without_the_key(supabase_env, monkeypatc
     assert SUPABASE_KEY not in str(caught.value)
 
 
+def test_store_error_uncertainty_defaults_to_false():
+    assert StoreError("known refusal").uncertain is False
+    assert StoreError("uncertain write", uncertain=True).uncertain is True
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        HTTPError("u", 500, "Server Error", {}, None),
+        URLError("timed out"),
+        TimeoutError("timed out"),
+        http.client.IncompleteRead(b""),
+    ],
+)
+def test_call_function_marks_server_and_network_errors_uncertain(
+    supabase_env, monkeypatch, answer
+):
+    fake_supabase(monkeypatch, {("POST", "save_post_draft"): answer})
+
+    with pytest.raises(StoreError) as caught:
+        save_version("supabase", POST, build_row(POST, DRAFT, "agree", "m"))
+
+    assert caught.value.uncertain is True
+
+
+def test_call_function_marks_unreadable_answer_uncertain(supabase_env, monkeypatch):
+    def unreadable(request, timeout):
+        return io.BytesIO(b"not-json")
+
+    monkeypatch.setattr("draft_store.urlopen", unreadable)
+
+    with pytest.raises(StoreError) as caught:
+        save_version("supabase", POST, build_row(POST, DRAFT, "agree", "m"))
+
+    assert caught.value.uncertain is True
+
+
 def test_load_topic_from_supabase_reads_topic_then_articles(supabase_env, monkeypatch):
     overview = [
         {
@@ -327,6 +365,31 @@ def test_save_version_supabase_calls_save_post_draft_once(supabase_env, monkeypa
         "p_stance": "rebut",
     }
     assert requests[0].get_header("Apikey") == SUPABASE_KEY
+
+
+def test_save_version_marks_unexpected_answer_uncertain(supabase_env, monkeypatch):
+    fake_supabase(monkeypatch, {("POST", "save_post_draft"): []})
+
+    with pytest.raises(StoreError) as caught:
+        save_version("supabase", POST, build_row(POST, DRAFT, "agree", "m"))
+
+    assert caught.value.uncertain is True
+
+
+def test_save_refusals_are_not_uncertain(supabase_env, monkeypatch):
+    fake_supabase(
+        monkeypatch,
+        {
+            ("POST", "save_post_draft"): database_error(
+                400, "Post 7 cannot receive a draft in status approved"
+            )
+        },
+    )
+
+    with pytest.raises(PostNotReady) as caught:
+        save_version("supabase", POST, build_row(POST, DRAFT, "agree", "m"))
+
+    assert caught.value.uncertain is False
 
 
 @pytest.mark.parametrize(

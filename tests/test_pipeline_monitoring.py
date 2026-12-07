@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -239,3 +240,81 @@ def test_finish_omits_metrics_and_details_when_not_provided():
             "finished_at": NOW.isoformat(),
         }
     ]
+
+
+def test_find_correlation_id_by_topic_uses_newest_matching_run():
+    calls = []
+
+    def request_json(url, key, *, method="GET", payload=None):
+        calls.append((url, key, method, payload))
+        return [{"correlation_id": "10000000-0000-0000-0000-000000000012"}]
+
+    result = monitoring.find_correlation_id_by_topic(
+        request_json,
+        url="https://example.test/",
+        key="secret",
+        topic_id=42,
+        stages=("draft_generation", "labeling"),
+    )
+
+    query = parse_qs(urlparse(calls[0][0]).query)
+    assert result == "10000000-0000-0000-0000-000000000012"
+    assert calls[0][1:3] == ("secret", "GET")
+    assert query == {
+        "select": ["correlation_id,started_at"],
+        "stage": ["in.(draft_generation,labeling)"],
+        "details->>topic_id": ["eq.42"],
+        "correlation_id": ["not.is.null"],
+        "order": ["started_at.desc"],
+        "limit": ["1"],
+    }
+
+
+def test_find_correlation_id_by_topic_returns_none_for_no_rows():
+    result = monitoring.find_correlation_id_by_topic(
+        lambda *args, **kwargs: [],
+        url="https://example.test",
+        key="secret",
+        topic_id=42,
+        stages=("draft_generation",),
+    )
+
+    assert result is None
+
+
+@pytest.mark.parametrize("answer", [None, {}, "not a list"])
+def test_find_correlation_id_by_topic_rejects_non_list_answer(answer):
+    with pytest.raises(monitoring.PipelineMonitoringError):
+        monitoring.find_correlation_id_by_topic(
+            lambda *args, **kwargs: answer,
+            url="https://example.test",
+            key="secret",
+            topic_id=42,
+            stages=("draft_generation",),
+        )
+
+
+def test_find_correlation_id_by_topic_never_hides_read_failure():
+    def failed_request(*args, **kwargs):
+        raise OSError("unavailable")
+
+    with pytest.raises(monitoring.PipelineMonitoringError):
+        monitoring.find_correlation_id_by_topic(
+            failed_request,
+            url="https://example.test",
+            key="secret",
+            topic_id=42,
+            stages=("draft_generation",),
+        )
+
+
+@pytest.mark.parametrize("topic_id", ["42", 42.0, True, None])
+def test_find_correlation_id_by_topic_requires_integer_id(topic_id):
+    with pytest.raises(monitoring.PipelineMonitoringError):
+        monitoring.find_correlation_id_by_topic(
+            lambda *args, **kwargs: [],
+            url="https://example.test",
+            key="secret",
+            topic_id=topic_id,
+            stages=("draft_generation",),
+        )

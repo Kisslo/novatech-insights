@@ -3,6 +3,7 @@
 import json
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 from urllib.request import Request
 
 SUPPORTED_STAGES = (
@@ -20,6 +21,43 @@ SUPPORTED_STATUSES = ("running", "success", "partial", "failed", "no_data")
 
 class PipelineMonitoringError(RuntimeError):
     """Raised when a pipeline run cannot be confirmed in Supabase."""
+
+
+def find_correlation_id_by_topic(
+    request_json, *, url, key, topic_id, stages
+) -> str | None:
+    if type(topic_id) is not int:
+        raise PipelineMonitoringError("topic_id must be an int.")
+
+    query = urlencode(
+        {
+            "select": "correlation_id,started_at",
+            "stage": f"in.({','.join(stages)})",
+            "details->>topic_id": f"eq.{topic_id}",
+            "correlation_id": "not.is.null",
+            "order": "started_at.desc",
+            "limit": "1",
+        },
+        safe="(),.",
+    )
+    try:
+        rows = request_json(f"{url.rstrip('/')}/rest/v1/pipeline_runs?{query}", key)
+    except Exception as error:
+        raise PipelineMonitoringError(
+            f"Could not find correlation_id for topic {topic_id}: {error}"
+        ) from error
+
+    if not isinstance(rows, list):
+        raise PipelineMonitoringError(
+            "Supabase did not answer with a list when looking up a topic run."
+        )
+    if not rows:
+        return None
+    if not isinstance(rows[0], dict) or not isinstance(
+        rows[0].get("correlation_id"), str
+    ):
+        raise PipelineMonitoringError("Supabase returned an unreadable topic run.")
+    return rows[0]["correlation_id"]
 
 
 def utc_now():

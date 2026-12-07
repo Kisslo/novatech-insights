@@ -4,6 +4,7 @@ from urllib.error import HTTPError
 import pytest
 from fastapi.testclient import TestClient
 
+import api_monitoring
 import draft_api
 import draft_store
 from content_tools import ClaudeError
@@ -70,6 +71,17 @@ def api_env(monkeypatch, tmp_path):
     monkeypatch.delenv("CONTENT_WRITER_EFFORT", raising=False)
     monkeypatch.setattr(draft_store, "FIXTURE_OUTPUT_DIR", tmp_path / "drafts")
     draft_api._in_progress.clear()
+    run_ids = []
+
+    def fake_monitoring_request(url, key, *, method="GET", payload=None):
+        if method == "POST":
+            run_ids.append(payload["run_id"])
+            return [{"run_id": payload["run_id"]}]
+        if method == "PATCH":
+            return [{"run_id": run_ids[-1]}]
+        return []
+
+    monkeypatch.setattr(api_monitoring, "monitoring_request", fake_monitoring_request)
 
 
 @pytest.fixture

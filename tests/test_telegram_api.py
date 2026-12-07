@@ -242,3 +242,48 @@ def test_many_invalid_topics_still_give_five_messages(supabase):
     assert body["count"] == 5
     assert [t["topic_id"] for t in body["topics"]] == [13, 14, 15, 16, 17]
     assert [s["topic_id"] for s in body["skipped"]] == list(range(1, 13))
+
+
+# -------------------- Videofy delivery endpoint
+
+
+def test_videofy_deliver_requires_api_key():
+    response = client.post("/videofy/deliver")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid or missing API key"}
+
+
+def test_videofy_deliver_queues_background_job(monkeypatch):
+    calls: list[str] = []
+
+    def fake_run_from_env():
+        calls.append("ran")
+        return {"ok": True}
+
+    monkeypatch.setattr("telegram_api.run_from_env", fake_run_from_env)
+
+    response = client.post(
+        "/videofy/deliver",
+        headers={"X-API-Key": API_KEY},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "queued"}
+    assert calls == ["ran"]
+
+
+def test_videofy_deliver_logs_error_without_failing_request(monkeypatch, caplog):
+    def boom():
+        raise RuntimeError("videofy down")
+
+    monkeypatch.setattr("telegram_api.run_from_env", boom)
+
+    with caplog.at_level("ERROR", logger="telegram_api"):
+        response = client.post(
+            "/videofy/deliver",
+            headers={"X-API-Key": API_KEY},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "queued"}
+    assert "Videofy delivery failed" in caplog.text

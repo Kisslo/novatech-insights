@@ -1,6 +1,6 @@
 # n8n workflows
 
-This document describes the n8n workflows as they appear in two exported JSON files (`Callback` and `My workflow`, exported 2026-12-07). Everything under "Observed" is read from the workflow configuration in the exports. Anything the exports cannot prove is listed under "Open questions".
+This document describes the n8n workflows as they appear in two exported JSON files (`Callback` and `My workflow`, exported 2026-12-07). Everything outside "Open questions" is read from the workflow configuration in the exports. Anything the exports cannot prove is listed under "Open questions".
 
 The exports have been scrubbed of API keys, chat IDs, internal URLs and project URLs. The n8n credentials (`Telegram account`, `Supabase account`) appear only as references and contain no secrets in the files.
 

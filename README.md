@@ -78,7 +78,9 @@ without a partner API.
 Decided at standup 13 Nov: article generation and publishing run in
 the Python API (`src/telegram_api.py`), not in n8n. n8n only calls
 the endpoints with the header `X-API-Key` and sends the Telegram
-messages it gets back; it never writes to Supabase (agreed 25 Nov).
+messages it gets back. n8n writes workflow state to `posts` and `topics`
+(see [docs/n8n-workflows.md](docs/n8n-workflows.md)); monitoring rows in
+`pipeline_runs` are written only by Python.
 Each button carries the version Kisslo read, and only the latest
 version can be published, revised or kept.
 
@@ -773,6 +775,10 @@ Requests need the header `X-API-Key` with `TELEGRAM_API_KEY` from `.env`.
 `TELEGRAM_SOURCE` chooses `fixture` (default) or `supabase`.
 See [docs/telegram-api.md](docs/telegram-api.md) for the response format,
 errors, the tunnel used during development and the n8n settings.
+
+n8n reports Telegram handover outcomes (sends, database updates) to
+`POST /monitoring/telegram`, and Python records them in `pipeline_runs`. See
+[docs/telegram-monitoring-reporting.md](docs/telegram-monitoring-reporting.md).
 
 
 ## Article Drafts

@@ -129,6 +129,8 @@ class TelegramReport(BaseModel):
                     "message outcome counts cannot exceed expected_messages"
                 )
 
+        self._check_status_matches_outcomes()
+
         indexes = [result.index for result in self.message_results or []]
         if len(indexes) != len(set(indexes)):
             raise ValueError("message result indexes must be unique")
@@ -137,6 +139,32 @@ class TelegramReport(BaseModel):
         ):
             raise ValueError("message result index cannot exceed expected_messages")
         return self
+
+    def _check_status_matches_outcomes(self) -> None:
+        """Reject reports whose status contradicts their own outcomes."""
+        updates = self.database_updates or []
+        results = self.message_results or []
+        if self.mode == "read_only" and any(
+            update.outcome != "not_attempted" for update in updates
+        ):
+            raise ValueError("read_only reports cannot include database writes")
+        if self.mode == "read_only" and any(
+            result.outcome != "not_attempted" for result in results
+        ):
+            raise ValueError("read_only reports cannot include Telegram sends")
+        if self.status != "success":
+            return
+        problems = (
+            bool(self.failed_messages),
+            bool(self.uncertain_messages),
+            self.api_outcome in {"failed", "uncertain"},
+            any(update.outcome in {"failed", "uncertain"} for update in updates),
+            any(result.outcome in {"failed", "uncertain"} for result in results),
+        )
+        if any(problems):
+            raise ValueError(
+                "status success cannot include failed or uncertain outcomes"
+            )
 
 
 def _key_digest(key: str) -> str:

@@ -108,6 +108,20 @@ call failed or its answer could not be read) and for runs that ended before
 generation, such as dry runs and rejected requests. It does not change the run
 status.
 
+## Telegram handovers (#76)
+
+`POST /monitoring/telegram` lets n8n report the final outcome of a bounded
+handover (topic list, selection, angle prompt, angle saved, draft handoff,
+draft messages). Python writes one terminal `telegram` run per report. The
+request contract, status rules and errors are in
+[telegram-monitoring-reporting.md](telegram-monitoring-reporting.md); the
+exported workflows are described in [n8n-workflows.md](n8n-workflows.md).
+
+The endpoint is built, but no n8n node calls it yet, so no `telegram` runs exist
+until the Callback workflow is extended. "Accepted" means Telegram accepted the
+send, not that Kisslo read it. Waiting for Kisslo is never a failure and is not
+reported as a run.
+
 ## Time
 
 - Stored and compared times are UTC. Schedules are written as local clock time
@@ -256,4 +270,5 @@ except for the values.
 - Schedules for any stage, and a place to run the check automatically.
 - Alerts. They are added after this check, if time allows.
 - The stage `publishing` and instrumentation of publish and revise.
-- Instrumentation of labeling (#74) and Telegram (#76).
+- n8n nodes that call `POST /monitoring/telegram`, and the topic-list workflow
+  that sends `GET /telegram/top` (it is not in the exported workflows).

@@ -306,6 +306,14 @@ def test_report_records_unknown_counts_as_null(reports):
         {"message_text": "private text"},
         {"status": "running"},
         {"operation_started_at": "2026-12-07T10:00:00"},
+        {"status": "success"},  # sample has a failed message
+        {
+            "status": "success",
+            "api_outcome": "uncertain",
+            "failed_messages": 0,
+            "message_results": [],
+        },
+        {"mode": "read_only"},  # sample has confirmed sends and updates
     ],
 )
 def test_invalid_or_sensitive_report_fields_are_rejected(reports, changes):

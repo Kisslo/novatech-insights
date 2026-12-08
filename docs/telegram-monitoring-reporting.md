@@ -105,6 +105,10 @@ contains indices and results only, never message text.
 
 ## Status and mode
 
+The endpoint rejects (422) a report that contradicts itself: `success` with a
+failed or uncertain API outcome, database update or message, or `read_only`
+with sends or database writes. Use `partial` or `failed` instead.
+
 The final `status` must be one of the shared terminal statuses:
 
 | Status | Use |

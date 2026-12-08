@@ -1,8 +1,8 @@
 # Pipeline monitoring
 
-Status: 2 December 2026. Owner of the shared monitoring code: @maathis-af.
+Status: 2 December 2026.
 Changes to `src/pipeline_monitoring.py` and to migrations for
-`public.pipeline_runs` are coordinated with the owner.
+`public.pipeline_runs` are coordinated with the owner of the shared monitoring code.
 
 Monitoring has two halves:
 

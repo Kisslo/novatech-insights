@@ -263,7 +263,7 @@ uncertain. Retrying the same article-ID set reuses a topic that
 was successfully saved.
 
 Older or overlapping topics are not automatically replaced or
-deleted. Their lifecycle still requires team agreement.
+deleted. Their lifecycle is not decided.
 
 Grouping and saving do not modify original news records.
 The save operation does not store embeddings or generate scores

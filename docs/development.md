@@ -65,7 +65,7 @@ a separate database with simulated Supabase default grants.
 Automatic-grant removal is checked before migration 006 applies
 the backend grants. Backend tests then verify those actual grants.
 
-These tests do not connect to or modify the team's Supabase project.
+These tests do not connect to or modify the shared Supabase project.
 
 To fix formatting locally, run:
 

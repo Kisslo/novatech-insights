@@ -8,7 +8,7 @@ n8n calls it, sends the messages to Kisslo and handles the button presses.
 label_topics.py --save      telegram_api.py            n8n
 (Claude, in advance)  --->  GET /telegram/top  <---  calls the API, sends to
 writes labels to topics     reads only, no Claude    Telegram, handles buttons,
-                                                     sets status (Turker)
+                                                     sets status
 ```
 
 `GET /telegram/top` only reads. It never calls Claude and never writes to
@@ -128,8 +128,7 @@ pages), so skipped topics do not make the answer shorter than `n`.
 ## Expose it with a tunnel (development and demo)
 
 n8n Cloud cannot reach `127.0.0.1` on a laptop, so during development and
-the demo the API is exposed through ngrok. Cloud hosting is decided later
-by the team.
+the demo the API is exposed through ngrok. Cloud hosting is decided later.
 
 The ngrok free plan includes one fixed dev domain
 (`<name>.ngrok-free.dev` or `.ngrok-free.app`; use exactly the address on the `Forwarding` line) that stays the same after a restart, so n8n can keep the same URL. Limits on the free plan (checked 4 Nov 2026 in
@@ -183,6 +182,6 @@ Stop it (Ctrl+C) when it is not needed.
 ## Out of scope
 
 n8n workflow, Telegram bot, button handling, status in `topics` and the
-`posts` table (Turker); score calculation (Mathias); lifecycle of old or
+`posts` table; score calculation; lifecycle of old or
 overlapping topics; cloud hosting. `llm_relevance` is an editorial
 assessment only and does not affect the score.

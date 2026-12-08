@@ -29,7 +29,7 @@ Store source names and classifications for ranking integration.
 
 ## Ranking integration
 
-Mathias confirmed that ranking will use source_type for a higher base
+It was confirmed that ranking will use source_type for a higher base
 weight and an exponentially decaying start bonus.
 
 The parameters belong in the ranking configuration.

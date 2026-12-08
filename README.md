@@ -74,7 +74,7 @@ for how n8n reports to it.
 
 ## Constraints
 
-- RSS descriptions may be stored as agreed by the team.
+- RSS descriptions may be stored.
   Other source article text must not be copied into the system.
 - LinkedIn must not be read automatically.
 - Topic or genre information must be considered when defining
@@ -138,12 +138,11 @@ are in [docs/running-the-pipeline.md](docs/running-the-pipeline.md).
 | [docs/authority-sources.md](docs/authority-sources.md), [docs/source-authority-plan.md](docs/source-authority-plan.md) | Authority sources and the source registry |
 | [docs/videofy_research.md](docs/videofy_research.md) | Research on Videofy |
 | [docs/draft-storage-proposal.md](docs/draft-storage-proposal.md), [docs/news-articles-migration-plan.md](docs/news-articles-migration-plan.md), [docs/topic-storage-verification.md](docs/topic-storage-verification.md) | Design history. Superseded by `supabase-database.md` |
-| [docs/project-notes.md](docs/project-notes.md) | Original plan, responsibility assignment and open questions |
 
 ## Status and known limits (2026-12-08)
 
 - Steps 1 to 7 exist in the repository. Step 8 (Videofy delivery) is in PR #100,
-  open, with changes requested.
+  open.
 - Monitoring of draft generation is in PR #101 and of Telegram handovers in PR
   #102, both open. No n8n node calls `POST /monitoring/telegram` yet, so no
   `telegram` runs exist. Publish, revise and keep monitoring (#99) is not
@@ -154,6 +153,15 @@ are in [docs/running-the-pipeline.md](docs/running-the-pipeline.md).
 - Applied migrations are recorded in
   [docs/supabase-database.md](docs/supabase-database.md), last checked
   2026-12-02. Supabase keeps no migration history table.
+
+## Planned deployment
+
+This is a plan, not a verified setup. The Content API is intended to run on the
+same server as Videofy, with Docker Compose behind HTTPS. Novatech owns and
+pays for the server. It would run the Content API, the daily Python steps
+(collect, upload, group, rank and label) and the monitoring check. The secrets
+(Anthropic, WordPress, Supabase) are kept by Kisslo, who restarts the server if
+it stops.
 
 ## Contributing
 

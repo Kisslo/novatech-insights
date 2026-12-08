@@ -60,7 +60,7 @@ Full-article fetching and the complete pipeline remain unverified.
 - Other sources remain unchanged.
 - Repeating classification is safe.
 
-Mathias approved all four sources and their authority classifications
+All four sources and their authority classifications were approved
 in PR #61.
 
 ## Local tests
@@ -82,7 +82,7 @@ All three CI checks passed on that commit.
 
 ## Shared deployment plan
 
-Coordinate deployment with Mathias and affected backend owners:
+Before deployment, check the components that depend on the registry:
 
 1. Check whether public.source_registry already exists.
 2. Apply merged migration 009 only if the table is absent.
@@ -102,8 +102,7 @@ Confirm whether an active workflow also needs the new feed records.
 ## Additions and review (2026-11-30)
 
 Kisslo's direction document names Skatteverket, Bolagsverket and MSB as
-important authority sources. Mathias asked for more Swedish and EU-level
-authorities. Each candidate was fetched from Sweden on 2026-11-30 with the
+important authority sources. More Swedish and EU-level authorities were requested. Each candidate was fetched from Sweden on 2026-11-30 with the
 collector's User-Agent and parsed with collect_news.parse_date.
 
 ### Added as authority

@@ -8,7 +8,7 @@ Telegram messages that n8n sends in order. Decided at standup 13 Nov: the
 generation runs in Python and n8n only calls the endpoint.
 
 ```text
-Telegram (Kisslo)     n8n (Turker)                 draft API (this file)
+Telegram (Kisslo)     n8n                         draft API (this file)
 Skriv + angle  --->   posts: angle_received  --->  POST /drafts/{post_id}
                                                    1. read post, topic, top articles
                                                    2. Claude call 1: write
@@ -178,7 +178,7 @@ transaction. The rejected attempt is recorded as a failed monitoring run.
 ## Buttons under the draft
 
 Decided 16 Nov: Kisslo gets three buttons under each draft in Telegram.
-Agreed with Turker the same day: Kisslo first gets the whole draft – the
+Agreed the same day: Kisslo first gets the whole draft – the
 article, the LinkedIn post and the reviewer notes – and the buttons come
 in the last message, so he reads everything before he chooses. Headings and
 `**bold**` are shown in bold; everything else is escaped text. The API only
@@ -214,8 +214,8 @@ draft. `callback_data` is at most 64 bytes, as Telegram requires.
 `TELEGRAM_SOURCE` chooses the source for both endpoints.
 
 The `post_drafts` table, the new status values and the function
-`save_post_draft` come from `sql/010_create_post_drafts.sql` (PR #60,
-Nosheen; run in the team's Supabase on 18 Nov). In a database without it, a
+`save_post_draft` come from `sql/010_create_post_drafts.sql` (PR #60;
+run in the shared Supabase on 18 Nov). In a database without it, a
 call with `TELEGRAM_SOURCE=supabase` stops with 502 "Drafts cannot be
 saved" before Claude is called.
 
@@ -336,7 +336,7 @@ is the WordPress user of the application password.
 ### Two steps, no duplicates
 
 Publishing is saved in two steps, each one a database function (migration
-013, Nosheen), so a retry can never create a second WordPress post:
+013), so a retry can never create a second WordPress post:
 
 | Step | Function | What it does |
 |---|---|---|
@@ -442,10 +442,10 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/drafts/1/publish" -He
 
 Two endpoints for the other two buttons (issue #67), in
 `src/revise_api.py` and `src/revise_store.py`. n8n calls them; it never
-writes to Supabase itself (decided with Turker, 25 Nov). Both work only on
+writes to Supabase itself (decided 25 Nov). Both work only on
 the **latest** draft. Ändra needs `draft_generated`; Skippa also works in
 `changes_requested`. They need migration 014
-(`sql/014_keep_and_change_drafts.sql`, PR #84) and 015 (Nosheen).
+(`sql/014_keep_and_change_drafts.sql`, PR #84) and 015.
 
 ### Skippa: `POST /drafts/{post_id}/keep`
 

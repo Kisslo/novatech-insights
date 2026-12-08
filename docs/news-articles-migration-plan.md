@@ -42,7 +42,7 @@ news_articles or its records.
 
 The collector and uploader store cleaned articles in public.news.
 
-Earlier, Mathias reported that n8n reads public.news, categorizes
+Earlier it was reported that n8n reads public.news, categorizes
 articles and writes results to public.news_articles.
 
 A later update reported that n8n writes to RSS_feeds and groups
@@ -82,16 +82,16 @@ A search of origin/main/src for Supabase and database connection
 patterns found matches only in this file. This does not rule out
 other branches, external scripts or n8n workflows.
 
-The actual n8n workflow has been requested from Turker.
+The actual n8n workflow was requested.
 The supplied JSON export was inspected on 2026-10-27 and has
 active set to false. Its current table references are provisional;
-the final dependencies must be confirmed after Turker's redesign.
+the final dependencies must be confirmed after the workflow redesign.
 
 ### n8n workflow inspection — 2026-10-27
 
 Workflow: [My workflow](https://novatech-solutions.app.n8n.cloud/workflow/7sGmy86NQShmTgWb)
 
-Turker confirmed that this workflow is inactive, unfinished and
+It was confirmed that this workflow is inactive, unfinished and
 will be redesigned. Its current table references are not the
 agreed future integration design.
 
@@ -230,7 +230,7 @@ A topic can also contain multiple articles.
 Use an article-topic linking table instead of news.topic_id.
 
 This document uses public.topics and public.topic_articles as
-provisional names. Confirm the final names with the team.
+provisional names. The final names are those in `sql/003_create_topics_and_links.sql`.
 
 Proposed linking fields:
 
@@ -288,9 +288,9 @@ membership is represented by the linking table.
 The legacy subject column is not authoritative topic membership.
 Retain it until its dependencies and future treatment are agreed.
 
-Turker owns embedding generation and topic grouping under #19.
-Nosheen provides the agreed storage, constraints and documentation.
-Turker confirmed on 2026-10-28:
+Embedding generation and topic grouping are handled under #19.
+The agreed storage, constraints and documentation are part of this plan.
+Confirmed on 2026-10-28:
 - Embedding model: paraphrase-multilingual-MiniLM-L12-v2.
 - Vector dimensions: 384.
 - Input text: article title and RSS description.
@@ -311,13 +311,13 @@ Confirmed field requirements — 2026-10-28:
 | Field | Purpose | Owner |
 |---|---|---|
 | id | Stable topic identifier | Database |
-| score | Calculated topic ranking score | Mathias, #35 |
-| score_calculated_at | Time the score was calculated | Mathias, #35 |
-| score_version | Ranking formula version | Mathias, #35 |
-| score_breakdown | Signals and their contributions to the score | Mathias, #35 |
-| label | Generated topic headline | Nedal, #27 |
-| why_relevant_sv | Short relevance explanation in Swedish | Nedal, #27 |
-| llm_relevance | AI relevance rating on a scale of 1–5 | Nedal, #27 |
+| score | Calculated topic ranking score | Ranking, #35 |
+| score_calculated_at | Time the score was calculated | Ranking, #35 |
+| score_version | Ranking formula version | Ranking, #35 |
+| score_breakdown | Signals and their contributions to the score | Ranking, #35 |
+| label | Generated topic headline | Labeling, #27 |
+| why_relevant_sv | Short relevance explanation in Swedish | Labeling, #27 |
+| llm_relevance | AI relevance rating on a scale of 1–5 | Labeling, #27 |
 
 Use llm_relevance consistently instead of relevance.
 Whether llm_relevance contributes to the ranking formula remains
@@ -344,17 +344,17 @@ last_seen and status are not confirmed as separate stored columns.
 Agree whether they are needed separately, derived when reading,
 or represented within score_breakdown where appropriate.
 
-Mathias owns ranking signals and the score formula.
-Nedal owns generated labels, relevance explanations and AI ratings.
-Nosheen provides the agreed storage, constraints and documentation.
+Ranking signals and the score formula belong to the ranking work (#35).
+Generated labels, relevance explanations and AI ratings belong to the
+labeling work (#27). The agreed storage, constraints and documentation
+belong to this plan.
 
 ### Article-topic linking table
 
 The proposed minimum fields are news_id and topic_id.
 Require valid references and a unique article-topic pair.
 
-Whether to store similarity remains an open decision with Turker,
-Nedal and the team. Its meaning, scale and update rules must be
+Whether to store similarity remains an open decision. Its meaning, scale and update rules must be
 defined if it is included.
 
 Do not store rank_in_topic. Calculate it when retrieving selected
@@ -369,7 +369,7 @@ They must not be replaced by generated headlines or summaries.
 
 ## 6. Ranked-topic read interface
 
-Agree a documented backend query or view with Nedal for #27.
+Agree a documented backend query or view for #27.
 ranked_topics is a suggested name, not a finalized interface name.
 
 The interface must support ranked topics and original articles
@@ -377,11 +377,11 @@ connected through the article-topic linking table.
 
 ### Reader field requirements — confirmed 2026-10-28
 
-Nedal needs to read:
+The labeling step needs to read:
 - Per topic: id, score, source_count and article_count.
 - Per selected article: news_id, title, source, link and description.
 
-Nedal writes label, why_relevant_sv and llm_relevance.
+The labeling step writes label, why_relevant_sv and llm_relevance.
 llm_relevance uses a scale of 1–5 and replaces the earlier name relevance.
 
 The example below uses topic_id to show article-topic connections.
@@ -408,7 +408,7 @@ it must not be duplicated or counted more than once.
 ### Selection and ordering
 
 The exact top-three selection rule remains open.
-Agree it with Turker and Nedal, including deterministic tie-breaking
+Agree it, including deterministic tie-breaking
 and whether similarity influences selection.
 
 Keep these operations distinct:
@@ -423,7 +423,7 @@ Queries must use explicit ordering rather than rely on implicit
 database row order.
 
 Support a configurable number of selected topics, such as 20 or 5.
-Nedal confirmed that top five means five topics, with up to three
+It was confirmed that top five means five topics, with up to three
 selected articles within each topic.
 
 The documented Week 44 acceptance target remains top 20 unless
@@ -492,7 +492,7 @@ No legacy-table changes or production SQL are requested at this stage.
 ## 8. Migration sequence
 
 1. Align #26 and this plan with the confirmed multiple-topics model.
-2. Agree exact fields, table names and interfaces with Turker and Nedal.
+2. Agree exact fields, table names and interfaces.
 3. Document the revised shared data contract.
 4. Inspect and link active readers, writers and n8n workflows.
 5. Refresh database counts, schema and dependency checks.
@@ -627,18 +627,18 @@ documented consistently with the reader and ranking implementations.
 - PR #29: assessment and migration planning only.
 - Separate implementation PR: versioned SQL and migration tests.
 - #19: embeddings and topic grouping, coordinated with storage.
-- Mathias: ranking signals and score formula.
+- #35: ranking signals and score formula.
 - #27: ranked-topic reading, headlines and presentation.
 - #28: generated-output storage paused for Week 44.
 - #30 / PR #31 and #33: further article-generation and separate
   draft-review work paused for Week 44.
 
-Turker and Nedal review the interfaces used by their components.
+The interfaces used by each component are reviewed.
 
 The first checkpoint is:
 - Agreed fields.
 - An agreed article-topic linking table.
-- An example read result reviewed by the reader and writer owners.
+- An example read result reviewed by the reading and writing components.
 
 Update the shared data contract and README so the old model is not
 presented as the current implementation target.

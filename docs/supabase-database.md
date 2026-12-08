@@ -109,7 +109,7 @@ Skatteverket, Konsumentverket and the European Data Protection Board).
 3. Test locally in Docker.
 4. Open a pull request. It needs green CI and one approval.
 5. After the merge, the author runs the file in the Supabase SQL Editor
-   and tells the team in the chat.
+   and reports that it was run.
 6. Check the result with a read-only query, and update the table above
    with the date.
 

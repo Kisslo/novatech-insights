@@ -65,7 +65,7 @@ The Python API writes the other statuses and `pipeline_runs`. Nothing in the exp
 ## Known risks in the n8n workflows
 
 Observed in the exports. They are not changed by #76, which must not change
-callback behavior. They need a decision by the workflow owner (Turker).
+callback behavior. They need a decision by the workflow owner.
 
 - **`write` does not set `topics.status = selected`.** The branch updates or
   creates the `posts` row only, although `docs/telegram-selection-storage.md`

@@ -7,12 +7,11 @@ Status: implemented. Migration 008 is applied in the shared Supabase (see
 not set `topics.status = selected` on Skriv; see
 [n8n-workflows.md](n8n-workflows.md).
 
-## Responsibilities
+## Components
 
 - Python prepares topic labels and Telegram presentation.
 - n8n sends messages, handles callbacks and saves Kisslo's angle.
 - Supabase stores workflow state.
-- Nosheen and Turker coordinate migration deployment.
 
 ## Topic status
 

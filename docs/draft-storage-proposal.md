@@ -72,7 +72,7 @@ cannot be identified as an old request by this function.
 The backend calls:
 POST /rest/v1/rpc/save_post_draft
 
-Nedal's endpoint in PR #68 must use this function instead of separate
+The endpoint in PR #68 must use this function instead of separate
 draft-insert and status-update requests.
 
 The proposed n8n integration calls:
@@ -157,7 +157,7 @@ The proposed deployment approach is to preserve the old table under
 an agreed legacy name, then create the new table using migration 010.
 No existing rows have been changed or deleted.
 
-Before renaming, coordinate with Turker and Nedal and inspect dependent
+Before renaming, inspect dependent
 objects, indexes and sequences for conflicts with the new migration.
 Renaming a table alone does not rename all of its related objects.
 
@@ -178,15 +178,15 @@ Any later data migration requires an agreed mapping and version policy.
 ## Deployment
 
 Review the latest changes and confirm passing CI before merge.
-Coordinate deployment timing with Turker and Nedal.
+Plan the deployment timing around the n8n workflow and the draft endpoint.
 
 Before deployment:
 1. Confirm the shared table's current structure and data.
 2. Agree how to preserve the old table and handle dependencies.
 3. Coordinate stopping direct n8n writes to the old draft workflow.
-4. Confirm Nedal's endpoint uses the RPC function.
+4. Confirm the endpoint uses the RPC function.
 
 Then apply the agreed legacy-table changes and migration 010.
 Do not rerun migration 008 on an existing posts table.
 Verify the new table, constraints, permissions and backend RPC access.
-Coordinate a real integration run with Nedal after deployment.
+Run a real integration test after deployment.

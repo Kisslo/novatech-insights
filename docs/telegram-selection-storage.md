@@ -2,15 +2,16 @@
 
 Migration: sql/008_create_topic_status_and_posts.sql
 
-Status: implemented and tested locally; CI and review pending.
-No shared Supabase changes have been made during this work.
+Status: implemented. Migration 008 is applied in the shared Supabase (see
+[supabase-database.md](supabase-database.md)). Note: the n8n Callback export does
+not set `topics.status = selected` on Skriv; see
+[n8n-workflows.md](n8n-workflows.md).
 
-## Responsibilities
+## Components
 
 - Python prepares topic labels and Telegram presentation.
 - n8n sends messages, handles callbacks and saves Kisslo's angle.
 - Supabase stores workflow state.
-- Nosheen and Turker coordinate migration deployment.
 
 ## Topic status
 

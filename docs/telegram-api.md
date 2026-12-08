@@ -8,11 +8,12 @@ n8n calls it, sends the messages to Kisslo and handles the button presses.
 label_topics.py --save      telegram_api.py            n8n
 (Claude, in advance)  --->  GET /telegram/top  <---  calls the API, sends to
 writes labels to topics     reads only, no Claude    Telegram, handles buttons,
-                                                     sets status (Turker)
+                                                     sets status
 ```
 
-The API only reads. It never calls Claude and never writes to Supabase.
-Labels are produced in advance with `label_topics.py --save`, so a request
+`GET /telegram/top` only reads. It never calls Claude and never writes to
+Supabase. The same app also serves the draft, publish, revise, keep and
+monitoring endpoints listed under Security. Labels are produced in advance with `label_topics.py --save`, so a request
 costs nothing and answers quickly.
 
 ## Endpoint
@@ -127,8 +128,7 @@ pages), so skipped topics do not make the answer shorter than `n`.
 ## Expose it with a tunnel (development and demo)
 
 n8n Cloud cannot reach `127.0.0.1` on a laptop, so during development and
-the demo the API is exposed through ngrok. Cloud hosting is decided later
-by the team.
+the demo the API is exposed through ngrok. Cloud hosting is decided later.
 
 The ngrok free plan includes one fixed dev domain
 (`<name>.ngrok-free.dev` or `.ngrok-free.app`; use exactly the address on the `Forwarding` line) that stays the same after a restart, so n8n can keep the same URL. Limits on the free plan (checked 4 Nov 2026 in
@@ -154,12 +154,23 @@ Stop it (Ctrl+C) when it is not needed.
 - **Telegram node, per item in `topics`:** text `{{ $json.text }}`,
   parse mode HTML, and two inline buttons from `buttons` (`Skriv` →
   `write:<topic_id>`, `Skippa` → `skip:<topic_id>`).
+- **Reporting (not built in n8n yet):** after each Telegram handover, an HTTP
+  Request node can post a final report to `POST /monitoring/telegram` with the
+  same `X-API-Key`. The contract is in
+  [telegram-monitoring-reporting.md](telegram-monitoring-reporting.md). No node
+  calls it today.
 
 ## Security
 
-- Two endpoints: this one and `POST /drafts/{post_id}`
-  ([draft-api.md](draft-api.md)), both with the same key check. The
-  automatic docs pages (`/docs`, `/redoc`, `/openapi.json`) are turned off.
+- All endpoints use the same key check:
+
+  | Endpoint | Documentation |
+  |---|---|
+  | `GET /telegram/top` | this file |
+  | `POST /drafts/{post_id}`, `/publish`, `/revise`, `/keep` | [draft-api.md](draft-api.md) |
+  | `POST /monitoring/telegram` | [telegram-monitoring-reporting.md](telegram-monitoring-reporting.md) |
+
+  The automatic docs pages (`/docs`, `/redoc`, `/openapi.json`) are turned off.
 - The key is compared with `secrets.compare_digest`, so it cannot be guessed
   by measuring response times. Without a key in `.env` every request is
   refused (fail closed).
@@ -171,6 +182,6 @@ Stop it (Ctrl+C) when it is not needed.
 ## Out of scope
 
 n8n workflow, Telegram bot, button handling, status in `topics` and the
-`posts` table (Turker); score calculation (Mathias); lifecycle of old or
+`posts` table; score calculation; lifecycle of old or
 overlapping topics; cloud hosting. `llm_relevance` is an editorial
 assessment only and does not affect the score.

@@ -22,8 +22,8 @@ It does not apply database changes.
 - The newer changes still require final validation, commit, push and CI.
 - No merge has been confirmed.
 
-Turker has said no additional review is needed before merging once the
-agreed changes are complete and checks pass. Live Supabase verification
+No additional review is needed before merging once the agreed changes are
+complete and checks pass. Live Supabase verification
 must happen before deployment or production use.
 
 Old-topic handling was accepted as a separate follow-up. A later review
@@ -361,8 +361,7 @@ For top-N presentation, select eligible topics before expanding their
 article rows. Do not apply the topic limit to joined article rows.
 
 The target is up to 20 topics, with the top five available for Telegram.
-The team still needs to agree on eligibility, freshness and ordering
-ties. Exclude unscored topics when requesting a scored ranking.
+Eligibility, freshness and ordering ties are not decided. Exclude unscored topics when requesting a scored ranking.
 
 ## Backend permissions
 

@@ -6,8 +6,14 @@ Issue: #26
 
 PR: #39
 
-Migrations 002–006 have NOT been applied to Supabase.
-No production backfill or live REST verification has been performed.
+Historical note (2026-12-08): this file records the verification as of
+2026-11-04, when migrations 002–006 were not yet applied. All migrations 001 to
+016 are now applied in the shared Supabase; see
+[supabase-database.md](supabase-database.md). The results below are kept as
+written.
+
+As of 2026-11-04: migrations 002–006 were NOT applied to Supabase.
+No production backfill or live REST verification had been performed.
 
 ## Current local results
 

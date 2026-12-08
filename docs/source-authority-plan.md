@@ -1,6 +1,6 @@
 # Source registry for source-type-based ranking
 
-Status: Draft PR #56. Classification criteria still need agreement.
+Status: Implemented in PR #56 (migration 009 and `seed_source_registry.sql`). The classification criteria are in [authority-sources.md](authority-sources.md). Kept as design history.
 
 ## Goal
 
@@ -29,7 +29,7 @@ Store source names and classifications for ranking integration.
 
 ## Ranking integration
 
-Mathias confirmed that ranking will use source_type for a higher base
+It was confirmed that ranking will use source_type for a higher base
 weight and an exponentially decaying start bonus.
 
 The parameters belong in the ranking configuration.

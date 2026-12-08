@@ -117,6 +117,8 @@ are in [docs/running-the-pipeline.md](docs/running-the-pipeline.md).
 | `tests/` | pytest tests with fixtures and fake responses |
 | `sql/` | Numbered migrations (`001` to `016`) and SQL tests |
 | `config/` | Ranking parameters (`ranking.json`) |
+| `data/` | The RSS feed list (`sources.csv`) |
+| `.github/workflows/` | CI: Ruff, pytest and SQL tests |
 | `experiments/` | Evaluation scripts for the grouping work, not part of the pipeline |
 | `docs/` | Documentation, listed below |
 
@@ -125,6 +127,7 @@ are in [docs/running-the-pipeline.md](docs/running-the-pipeline.md).
 | Document | Contents |
 |---|---|
 | [docs/running-the-pipeline.md](docs/running-the-pipeline.md) | How to run each step |
+| [docs/code-map.md](docs/code-map.md) | Which file does what, and every setting in `.env` |
 | [docs/development.md](docs/development.md) | Checks, CI, setup, dependencies, pull request workflow |
 | [docs/pipeline-monitoring.md](docs/pipeline-monitoring.md) | Run history, correlation IDs, the health check |
 | [docs/telegram-monitoring-reporting.md](docs/telegram-monitoring-reporting.md) | Contract for n8n reports to Python |

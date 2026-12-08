@@ -1,6 +1,6 @@
 # Source registry for source-type-based ranking
 
-Status: Draft PR #56. Classification criteria still need agreement.
+Status: Implemented in PR #56 (migration 009 and `seed_source_registry.sql`). The classification criteria are in [authority-sources.md](authority-sources.md). Kept as design history.
 
 ## Goal
 

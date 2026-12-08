@@ -1,7 +1,9 @@
 # News and Topics: Assessment and Migration Plan
 
-Status: Draft updated on 2026-10-27.
-No database changes have been applied through this plan.
+Status: Historical plan, last updated 2026-10-27. The storage it describes was
+implemented as migrations 001 to 016 in `sql/`. See
+[supabase-database.md](supabase-database.md) for what is applied.
+No database changes were applied through this plan itself.
 
 Related:
 - Issue #26: news/topics storage and ranked-topic read interface.

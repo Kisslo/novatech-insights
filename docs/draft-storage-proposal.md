@@ -1,8 +1,8 @@
 # Article and LinkedIn draft storage
 
-Status: Implemented locally for review in PR #60.
-Migration 010 has not been deployed to shared Supabase.
-The latest status-guard changes still need to be pushed and checked in CI.
+Status: Implemented. Design history from PR #60. Migration 010 is applied in the
+shared Supabase (see [supabase-database.md](supabase-database.md), checked
+2026-12-02). For the current draft behavior read [draft-api.md](draft-api.md).
 
 ## Goal
 

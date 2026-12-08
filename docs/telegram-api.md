@@ -11,8 +11,9 @@ writes labels to topics     reads only, no Claude    Telegram, handles buttons,
                                                      sets status (Turker)
 ```
 
-The API only reads. It never calls Claude and never writes to Supabase.
-Labels are produced in advance with `label_topics.py --save`, so a request
+`GET /telegram/top` only reads. It never calls Claude and never writes to
+Supabase. The same app also serves the draft, publish, revise, keep and
+monitoring endpoints listed under Security. Labels are produced in advance with `label_topics.py --save`, so a request
 costs nothing and answers quickly.
 
 ## Endpoint
@@ -154,12 +155,23 @@ Stop it (Ctrl+C) when it is not needed.
 - **Telegram node, per item in `topics`:** text `{{ $json.text }}`,
   parse mode HTML, and two inline buttons from `buttons` (`Skriv` →
   `write:<topic_id>`, `Skippa` → `skip:<topic_id>`).
+- **Reporting (not built in n8n yet):** after each Telegram handover, an HTTP
+  Request node can post a final report to `POST /monitoring/telegram` with the
+  same `X-API-Key`. The contract is in
+  [telegram-monitoring-reporting.md](telegram-monitoring-reporting.md). No node
+  calls it today.
 
 ## Security
 
-- Two endpoints: this one and `POST /drafts/{post_id}`
-  ([draft-api.md](draft-api.md)), both with the same key check. The
-  automatic docs pages (`/docs`, `/redoc`, `/openapi.json`) are turned off.
+- All endpoints use the same key check:
+
+  | Endpoint | Documentation |
+  |---|---|
+  | `GET /telegram/top` | this file |
+  | `POST /drafts/{post_id}`, `/publish`, `/revise`, `/keep` | [draft-api.md](draft-api.md) |
+  | `POST /monitoring/telegram` | [telegram-monitoring-reporting.md](telegram-monitoring-reporting.md) |
+
+  The automatic docs pages (`/docs`, `/redoc`, `/openapi.json`) are turned off.
 - The key is compared with `secrets.compare_digest`, so it cannot be guessed
   by measuring response times. Without a key in `.env` every request is
   refused (fail closed).

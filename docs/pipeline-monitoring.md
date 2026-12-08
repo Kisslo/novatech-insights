@@ -73,8 +73,9 @@ Decided chains:
 - The post chain (after Kisslo chooses Write) has its own `correlation_id`,
   linked to the topic with `topic_id` inside `details`. There is no `topic_id`
   column. A later step in a new n8n execution reuses the `correlation_id` of the
-  latest run with the same `topic_id`. The lookup is made in Python, not in n8n,
-  because n8n never writes to Supabase.
+  latest run with the same `topic_id`. The lookup is made in Python, not in n8n.
+  n8n writes workflow state to `posts` and `topics`, but never writes monitoring
+  rows to `pipeline_runs`.
 - There is no index on `details`. Data volumes are small.
 
 ## Draft generation (#75)
@@ -106,6 +107,20 @@ reviewed texts were used. It is `null` when the review did not run (the review
 call failed or its answer could not be read) and for runs that ended before
 generation, such as dry runs and rejected requests. It does not change the run
 status.
+
+## Telegram handovers (#76)
+
+`POST /monitoring/telegram` lets n8n report the final outcome of a bounded
+handover (topic list, selection, angle prompt, angle saved, draft handoff,
+draft messages). Python writes one terminal `telegram` run per report. The
+request contract, status rules and errors are in
+[telegram-monitoring-reporting.md](telegram-monitoring-reporting.md); the
+exported workflows are described in [n8n-workflows.md](n8n-workflows.md).
+
+The endpoint is built, but no n8n node calls it yet, so no `telegram` runs exist
+until the Callback workflow is extended. "Accepted" means Telegram accepted the
+send, not that Kisslo read it. Waiting for Kisslo is never a failure and is not
+reported as a run.
 
 ## Time
 
@@ -241,8 +256,9 @@ except for the values.
 ## Known limits
 
 - Monitoring can show that the top list was produced, but it cannot confirm that
-  the Telegram message reached Kisslo. n8n does not write to Supabase, and a
-  confirmation would need a report back from n8n.
+  the Telegram message reached Kisslo. n8n writes workflow state to `posts` and
+  `topics`, but never writes monitoring rows to `pipeline_runs`; delivery
+  confirmation requires a report from n8n through Python.
 - The check reads only `pipeline_runs`. A post stuck in
   `posts.status = publish_requested` is not read directly. It is caught only if
   a `publishing` run stayed in `running` (needs the publishing stage).
@@ -254,4 +270,5 @@ except for the values.
 - Schedules for any stage, and a place to run the check automatically.
 - Alerts. They are added after this check, if time allows.
 - The stage `publishing` and instrumentation of publish and revise.
-- Instrumentation of labeling (#74) and Telegram (#76).
+- n8n nodes that call `POST /monitoring/telegram`, and the topic-list workflow
+  that sends `GET /telegram/top` (it is not in the exported workflows).

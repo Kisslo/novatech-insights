@@ -56,6 +56,11 @@ def test_docs_pages_are_turned_off():
         assert client.get(path).status_code == 404
 
 
+def test_telegram_report_requires_api_key():
+    response = client.post("/monitoring/telegram", json={})
+    assert response.status_code == 401
+
+
 # -------------------- fixture source
 
 

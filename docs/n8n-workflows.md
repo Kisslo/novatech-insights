@@ -62,6 +62,28 @@ The Python API writes the other statuses and `pipeline_runs`. Nothing in the exp
 - Telegram messages are sent by n8n nodes. The status fields in `posts` and `topics` show that steps were passed, but they do not prove exactly which messages were sent.
 - Handover 4 (draft messages) therefore cannot be assessed from the tables alone.
 
+## Known risks in the n8n workflows
+
+Observed in the exports. They are not changed by #76, which must not change
+callback behavior. They need a decision by the workflow owner (Turker).
+
+- **`write` does not set `topics.status = selected`.** The branch updates or
+  creates the `posts` row only, although `docs/telegram-selection-storage.md`
+  describes the topic as marked selected. Whether another workflow does it is
+  unknown.
+- **A repeated `write` can overwrite the angle.** For an existing `posts` row
+  the update sets `kisslo_angle = null` and `status = awaiting_angle` without
+  checking the current status. A duplicate or stale `write` callback after the
+  angle was saved can clear it. Whether this happens in operation is not known.
+- **Telegram sends are not logged.** Nothing in the exports writes sends to
+  `pipeline_runs`. `POST /monitoring/telegram` exists for this, but no n8n node
+  calls it yet (see `telegram-monitoring-reporting.md`).
+- **The `keep` branch has no downstream node**, so the user gets no
+  confirmation. It is not known whether that is intended.
+- **API keys are written directly in the HTTP node headers** (five nodes)
+  instead of a saved credential. Exports must be scrubbed before they are
+  shared, and rotating the key means editing each node.
+
 ## Open questions
 
 To be answered before this document is considered complete:

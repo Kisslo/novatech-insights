@@ -159,9 +159,9 @@ key was supplied, a repeated report creates another run.
 
 ## Current coverage
 
-The exported workflows document does not include the workflow that reads
-`GET /telegram/top` and sends the topic list. The request contract supports
-reporting it, but its actual caller and operations remain unknown. The
-`Callback` workflow can report selection, angle, draft handoff and draft
-message outcomes when Turker adds reporting nodes later. Publish, revise and
-keep reporting are outside this endpoint's issue #76 scope.
+The contract covers `topic_list`, `topic_selection`, `angle_prompt`,
+`angle_saved`, `draft_handoff` and `draft_messages`. No n8n node calls the
+endpoint yet: the reporting nodes remain to be added to the `Callback`
+workflow and to the workflow that sends the topic list. That workflow is not
+described in `n8n-workflows.md`. Publish, revise and keep reporting are
+outside issue #76 (see #99).
